@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Search, Plus, MapPin, CalendarDays, ClipboardList, User } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
+import { ouvrirNouveauChantier } from '../components/chantier/NouveauChantier';
 import StatutBadge from '../components/StatutBadge';
 import { Alerte, Chargement, EnTetePage, EtatVide, Progression } from '../components/app/AppKit';
 
@@ -49,6 +50,13 @@ export default function ChantiersPage() {
     return () => clearTimeout(delay);
   }, [fetchChantiers]);
 
+  // /chantiers?nouveau=1 (ancienne page /chantiers/nouveau) ouvre directement le modal de création
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('nouveau') !== '1') return;
+    window.history.replaceState(null, '', '/chantiers');
+    ouvrirNouveauChantier();
+  }, []);
+
   const filtre = search || statut;
 
   return (
@@ -57,7 +65,7 @@ export default function ChantiersPage() {
         niveau="h1"
         titre="Chantiers"
         description="Suivez l’avancement de vos chantiers et ouvrez leur fiche en un clic."
-        actions={<Link href="/chantiers/nouveau" className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</Link>}
+        actions={<button type="button" onClick={ouvrirNouveauChantier} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</button>}
       />
 
       <div className="flex flex-col sm:flex-row gap-3 mb-6">
@@ -91,7 +99,7 @@ export default function ChantiersPage() {
             action={<button type="button" onClick={() => { setSearch(''); setStatut(''); }} className="btn btn-soft">Effacer les filtres</button>} />
         ) : (
           <EtatVide icone={ClipboardList} titre="Aucun chantier" texte="Créez votre premier chantier pour suivre ses tâches, son équipe et son budget."
-            action={<Link href="/chantiers/nouveau" className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</Link>} />
+            action={<button type="button" onClick={ouvrirNouveauChantier} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</button>} />
         )
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

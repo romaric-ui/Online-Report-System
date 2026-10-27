@@ -78,7 +78,7 @@ export function BadgeDef({ def, valeur }) {
 
 const ONGLETS_HSE = [
   { seg: '',          label: 'Vue d’ensemble' },
-  { seg: 'checklist', label: 'Checklist' },
+  { seg: 'checklist', label: 'Checklists' },
   { seg: 'incidents', label: 'Incidents' },
   { seg: 'stock',     label: 'Stock' },
 ];

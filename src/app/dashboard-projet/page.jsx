@@ -10,6 +10,7 @@ import {
   MapPin, Calendar,
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
+import { ouvrirNouveauChantier } from '../components/chantier/NouveauChantier';
 import StatutBadge from '../components/StatutBadge';
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
@@ -204,7 +205,7 @@ export default function DashboardProjetPage() {
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-2">
-            <button onClick={() => router.push('/chantiers/nouveau')} className={`btn btn-primary text-base px-4 ${focusRing}`}>
+            <button onClick={ouvrirNouveauChantier} className={`btn btn-primary text-base px-4 ${focusRing}`}>
               <PlusCircle aria-hidden="true" className="w-5 h-5" /> Nouveau chantier
             </button>
             <button onClick={() => router.push('/equipes')} className={actionSecondaire}>
@@ -289,7 +290,7 @@ export default function DashboardProjetPage() {
           {chantiers.length === 0 ? (
             <div className="px-6 py-12 text-center">
               <p className="text-lg text-app-muted">Aucun chantier pour l&apos;instant.</p>
-              <button onClick={() => router.push('/chantiers/nouveau')} className={`btn btn-primary mt-4 ${focusRing}`}>
+              <button onClick={ouvrirNouveauChantier} className={`btn btn-primary mt-4 ${focusRing}`}>
                 <PlusCircle aria-hidden="true" className="w-5 h-5" /> Créer le premier chantier
               </button>
             </div>

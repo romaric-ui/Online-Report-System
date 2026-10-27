@@ -3,11 +3,14 @@
 import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, AlertTriangle, ClipboardList, Calendar, Plus, ChevronRight } from 'lucide-react';
-import { Alerte, Chargement, EnTetePage, GrilleKpi, Kpi, Panneau } from '../../../components/app/AppKit';
+import Modal from '../../../components/Modal';
+import { Alerte, Chargement, EnTetePage, GrilleKpi, Kpi, Panneau, useFenetreSaisie } from '../../../components/app/AppKit';
 import {
   BadgeDef, Etiquette, GRAVITE, NavHse, Pastille, STATUT_CHECKLIST, STATUT_INCIDENT,
   TYPE_CHECKLIST, TYPE_INCIDENT, tonScore,
 } from '../../../components/chantier/HseKit';
+import FormulaireChecklist from '../../../components/chantier/FormulaireChecklist';
+import FormulaireIncident from '../../../components/chantier/FormulaireIncident';
 
 const ALERTES_VIDES = { ruptures: 0, verificationsDs: 0, perimes: 0 };
 const fmtDate = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -20,6 +23,8 @@ export default function SecuriteDashboardPage({ params: paramsPromise }) {
   const [stockAlertes, setStockAlertes] = useState(ALERTES_VIDES);
   const [loading, setLoading]           = useState(true);
   const [error, setError]               = useState('');
+  const fenetreChecklist = useFenetreSaisie('Abandonner la checklist en cours ?');
+  const fenetreIncident  = useFenetreSaisie('Abandonner la déclaration en cours ?');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -79,8 +84,8 @@ export default function SecuriteDashboardPage({ params: paramsPromise }) {
         description="Conformité des contrôles, suivi des incidents et matériel de sécurité."
         actions={
           <>
-            <Link href={`/chantiers/${id}/securite/incidents`} className="btn btn-soft"><AlertTriangle className="w-4 h-4" aria-hidden="true" /> Déclarer un incident</Link>
-            <Link href={`/chantiers/${id}/securite/checklist`} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle checklist</Link>
+            <button type="button" onClick={fenetreIncident.ouvrir} className="btn btn-soft"><AlertTriangle className="w-4 h-4" aria-hidden="true" /> Déclarer un incident</button>
+            <button type="button" onClick={fenetreChecklist.ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle checklist</button>
           </>
         }
       />
@@ -108,7 +113,7 @@ export default function SecuriteDashboardPage({ params: paramsPromise }) {
           </Panneau>
 
           <div className="grid gap-6 xl:grid-cols-2">
-            <Panneau titre="Checklists récentes" compteur={checklists.length} action={lienSuite(`/chantiers/${id}/securite/checklist`, 'Nouvelle')} corps={false}>
+            <Panneau titre="Checklists récentes" compteur={checklists.length} action={lienSuite(`/chantiers/${id}/securite/checklist`, 'Toutes les checklists')} corps={false}>
               {checklists.length === 0 ? (
                 <p className="px-5 py-8 text-center text-[15px] text-app-muted">Aucune checklist remplie pour ce chantier.</p>
               ) : (
@@ -157,6 +162,16 @@ export default function SecuriteDashboardPage({ params: paramsPromise }) {
           </div>
         </>
       )}
+
+      <Modal isOpen={fenetreChecklist.ouvert} onClose={fenetreChecklist.fermer} title="Nouvelle checklist" size="xl">
+        <FormulaireChecklist id={id} onModifie={fenetreChecklist.onModifie} onCancel={fenetreChecklist.fermer}
+          onSaved={() => { fenetreChecklist.terminer(); loadData(); }} />
+      </Modal>
+
+      <Modal isOpen={fenetreIncident.ouvert} onClose={fenetreIncident.fermer} title="Déclarer un incident" size="lg">
+        <FormulaireIncident id={id} onModifie={fenetreIncident.onModifie} onCancel={fenetreIncident.fermer}
+          onSaved={() => { fenetreIncident.terminer(); loadData(); }} />
+      </Modal>
     </>
   );
 }

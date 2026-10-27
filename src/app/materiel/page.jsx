@@ -6,15 +6,7 @@ import { useSession } from 'next-auth/react';
 import { Search, Plus, Wrench, Save } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import Modal from '../components/Modal';
-
-const CATEGORIE_LABELS = {
-  outil:       'Outil',
-  engin:       'Engin',
-  echafaudage: 'Échafaudage',
-  protection:  'Protection',
-  mesure:      'Mesure',
-  autre:       'Autre',
-};
+import FormulaireMateriel, { CATEGORIE_LABELS, ETAT_LABELS } from '../components/ressources/FormulaireMateriel';
 
 const CATEGORIE_CLASSES = {
   outil:       'bg-blue-100 text-blue-700 border-blue-200',
@@ -23,14 +15,6 @@ const CATEGORIE_CLASSES = {
   protection:  'bg-cyan-100 text-cyan-700 border-cyan-200',
   mesure:      'bg-indigo-100 text-indigo-700 border-indigo-200',
   autre:       'bg-slate-100 text-slate-700 border-slate-200',
-};
-
-const ETAT_LABELS = {
-  neuf:        'Neuf',
-  bon:         'Bon état',
-  usage:       'Usagé',
-  a_reparer:   'À réparer',
-  hors_service:'Hors service',
 };
 
 const ETAT_CLASSES = {
@@ -45,93 +29,6 @@ const CATEGORIES = Object.keys(CATEGORIE_LABELS);
 const ETATS = Object.keys(ETAT_LABELS);
 
 const inputCls = 'w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500 text-sm';
-
-// ── Formulaire ajout ──────────────────────────────────────────────────────────
-function AddMaterielForm({ onSaved, onClose }) {
-  const [values, setValues] = useState({
-    nom: '', categorie: 'outil', reference: '', numero_serie: '',
-    marque: '', etat: 'bon', date_achat: '', prix_achat: '',
-    date_prochaine_maintenance: '', localisation: '', notes: '',
-  });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  const set = (f) => (e) => setValues((p) => ({ ...p, [f]: e.target.value }));
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!values.nom.trim()) { setError('Le nom est requis.'); return; }
-    setSaving(true);
-    setError('');
-    try {
-      const res = await fetch('/api/materiel', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de la création');
-      onSaved();
-    } catch (err) {
-      setError(err.message || 'Erreur inattendue');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {error && <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-red-700 text-sm">{error}</div>}
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Nom *</span>
-          <input value={values.nom} onChange={set('nom')} className={inputCls} required /></label>
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Catégorie</span>
-          <select value={values.categorie} onChange={set('categorie')} className={inputCls}>
-            {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORIE_LABELS[c]}</option>)}
-          </select>
-        </label>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Marque</span>
-          <input value={values.marque} onChange={set('marque')} className={inputCls} /></label>
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Référence</span>
-          <input value={values.reference} onChange={set('reference')} className={inputCls} /></label>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">État</span>
-          <select value={values.etat} onChange={set('etat')} className={inputCls}>
-            {ETATS.map((e) => <option key={e} value={e}>{ETAT_LABELS[e]}</option>)}
-          </select>
-        </label>
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Localisation</span>
-          <input value={values.localisation} onChange={set('localisation')} placeholder="Dépôt, atelier..." className={inputCls} /></label>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Date d'achat</span>
-          <input type="date" value={values.date_achat} onChange={set('date_achat')} className={inputCls} /></label>
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Prix d'achat (€)</span>
-          <input type="number" step="0.01" min="0" value={values.prix_achat} onChange={set('prix_achat')} className={inputCls} /></label>
-      </div>
-
-      <label className="block space-y-1"><span className="text-sm font-medium text-slate-700">Notes</span>
-        <textarea value={values.notes} onChange={set('notes')} rows={2} className={inputCls} />
-      </label>
-
-      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
-        <button type="button" onClick={onClose} className="w-full sm:w-auto rounded-3xl border border-slate-200 px-5 py-3 text-slate-700 hover:bg-slate-50 transition text-sm font-medium">
-          Annuler
-        </button>
-        <button type="submit" disabled={saving} className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-3xl bg-indigo-600 px-6 py-3 text-white font-semibold shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition disabled:opacity-60 text-sm">
-          <Save className="w-4 h-4" />{saving ? 'Ajout...' : 'Ajouter le matériel'}
-        </button>
-      </div>
-    </form>
-  );
-}
 
 // ── Formulaire édition ────────────────────────────────────────────────────────
 function EditMaterielForm({ item, onClose, onSaved }) {
@@ -241,6 +138,13 @@ export default function MaterielPage() {
   const [etat, setEtat] = useState('');
   const [selected, setSelected] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
+
+  // /materiel?ajout=1 (ancienne page /materiel/nouveau) ouvre directement le modal d'ajout
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('ajout') !== '1') return;
+    window.history.replaceState(null, '', window.location.pathname);
+    setShowAddModal(true);
+  }, []);
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -380,8 +284,8 @@ export default function MaterielPage() {
 
       {/* ── Modal ajout ── */}
       <Modal isOpen={showAddModal} onClose={() => setShowAddModal(false)} title="Ajouter du matériel" size="md">
-        <AddMaterielForm
-          onClose={() => setShowAddModal(false)}
+        <FormulaireMateriel
+          onCancel={() => setShowAddModal(false)}
           onSaved={() => { setShowAddModal(false); fetchMateriel(); }}
         />
       </Modal>

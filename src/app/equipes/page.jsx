@@ -6,6 +6,7 @@ import { useSession } from 'next-auth/react';
 import { Search, Plus, Users, Phone, Briefcase, Save } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import Modal from '../components/Modal';
+import FormulaireOuvrier, { POSTES } from '../components/ressources/FormulaireOuvrier';
 
 const STATUT_LABELS = {
   actif:    'Actif',
@@ -18,106 +19,6 @@ const STATUT_CLASSES = {
   inactif:  'bg-slate-100 text-slate-700 border-slate-200',
   en_conge: 'bg-yellow-100 text-yellow-700 border-yellow-200',
 };
-
-const POSTES = [
-  'Maçon', 'Électricien', 'Plombier', 'Peintre', 'Carreleur',
-  'Charpentier', 'Ferronnier', 'Manœuvre', "Chef d'équipe",
-  "Conducteur d'engins", 'Autre',
-];
-
-// ── Formulaire ajout ouvrier ──────────────────────────────────────────────────
-function AddOuvrierForm({ onSaved, onClose }) {
-  const [values, setValues] = useState({
-    nom: '', prenom: '', telephone: '', poste: '',
-    specialite: '', taux_horaire: '', date_embauche: '',
-  });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  const set = (f) => (e) => setValues((p) => ({ ...p, [f]: e.target.value }));
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!values.nom.trim() || !values.prenom.trim()) {
-      setError('Le nom et le prénom sont requis.');
-      return;
-    }
-    setSaving(true);
-    setError('');
-    try {
-      const res = await fetch('/api/ouvriers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || "Erreur lors de la création");
-      onSaved();
-    } catch (err) {
-      setError(err.message || 'Erreur inattendue');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const inputCls = 'w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500 text-sm';
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {error && <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-red-700 text-sm">{error}</div>}
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1">
-          <span className="text-sm font-medium text-slate-700">Nom *</span>
-          <input value={values.nom} onChange={set('nom')} className={inputCls} required />
-        </label>
-        <label className="space-y-1">
-          <span className="text-sm font-medium text-slate-700">Prénom *</span>
-          <input value={values.prenom} onChange={set('prenom')} className={inputCls} required />
-        </label>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1">
-          <span className="text-sm font-medium text-slate-700">Téléphone</span>
-          <input type="tel" value={values.telephone} onChange={set('telephone')} className={inputCls} />
-        </label>
-        <label className="space-y-1">
-          <span className="text-sm font-medium text-slate-700">Poste</span>
-          <select value={values.poste} onChange={set('poste')} className={inputCls}>
-            <option value="">— Sélectionner —</option>
-            {POSTES.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-        </label>
-      </div>
-
-      <label className="block space-y-1">
-        <span className="text-sm font-medium text-slate-700">Spécialité</span>
-        <input value={values.specialite} onChange={set('specialite')} placeholder="Ex : Électricité industrielle..." className={inputCls} />
-      </label>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1">
-          <span className="text-sm font-medium text-slate-700">Taux horaire (€)</span>
-          <input type="number" step="0.01" min="0" value={values.taux_horaire} onChange={set('taux_horaire')} className={inputCls} />
-        </label>
-        <label className="space-y-1">
-          <span className="text-sm font-medium text-slate-700">Date d'embauche</span>
-          <input type="date" value={values.date_embauche} onChange={set('date_embauche')} className={inputCls} />
-        </label>
-      </div>
-
-      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
-        <button type="button" onClick={onClose} className="w-full sm:w-auto rounded-3xl border border-slate-200 px-5 py-3 text-slate-700 hover:bg-slate-50 transition text-sm font-medium">
-          Annuler
-        </button>
-        <button type="submit" disabled={saving} className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-3xl bg-indigo-600 px-6 py-3 text-white font-semibold shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition disabled:opacity-60 text-sm">
-          <Save className="w-4 h-4" />{saving ? 'Ajout...' : "Ajouter l'ouvrier"}
-        </button>
-      </div>
-    </form>
-  );
-}
 
 // ── Formulaire édition ouvrier ────────────────────────────────────────────────
 function EditOuvrierForm({ ouvrier, onClose, onSaved }) {
@@ -228,6 +129,13 @@ export default function EquipesPage() {
   const [statut, setStatut] = useState('');
   const [selected, setSelected] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
+
+  // /equipes?ajout=1 (ancienne page /equipes/nouveau) ouvre directement le modal d'ajout
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('ajout') !== '1') return;
+    window.history.replaceState(null, '', window.location.pathname);
+    setShowAddModal(true);
+  }, []);
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -362,8 +270,8 @@ export default function EquipesPage() {
 
       {/* ── Modal ajout ── */}
       <Modal isOpen={showAddModal} onClose={() => setShowAddModal(false)} title="Ajouter un ouvrier" size="md">
-        <AddOuvrierForm
-          onClose={() => setShowAddModal(false)}
+        <FormulaireOuvrier
+          onCancel={() => setShowAddModal(false)}
           onSaved={() => { setShowAddModal(false); fetchOuvriers(); }}
         />
       </Modal>

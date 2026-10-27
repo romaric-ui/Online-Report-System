@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Menu } from 'lucide-react';
 import AppSidebar from './AppSidebar';
+import NouveauChantier from './chantier/NouveauChantier';
 
 export default function AppLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -46,6 +47,8 @@ export default function AppLayout({ children }) {
           {children}
         </div>
       </div>
+
+      <NouveauChantier />
     </div>
   );
 }

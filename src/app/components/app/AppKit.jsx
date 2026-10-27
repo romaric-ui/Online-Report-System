@@ -1,5 +1,6 @@
 'use client';
 // Briques communes du contenu des pages de l'app (hors landing) : uniquement des rôles app-*.
+import { useCallback, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 export { Alerte } from '../auth/AuthKit';
 
@@ -125,4 +126,21 @@ export function Priorite({ priorite }) {
       {p.label}
     </span>
   );
+}
+
+/**
+ * État d'un Modal de saisie : demande confirmation avant de fermer si le formulaire a été modifié.
+ * Le formulaire appelle onModifie(true|false) ; terminer() ferme sans confirmation après l'enregistrement.
+ */
+export function useFenetreSaisie(message = 'Abandonner la saisie en cours ?') {
+  const [ouvert, setOuvert] = useState(false);
+  const modifie = useRef(false);
+  const onModifie = useCallback((v) => { modifie.current = v; }, []);
+  const ouvrir = useCallback(() => { modifie.current = false; setOuvert(true); }, []);
+  const terminer = useCallback(() => { modifie.current = false; setOuvert(false); }, []);
+  const fermer = useCallback(() => {
+    if (modifie.current && !window.confirm(message)) return;
+    terminer();
+  }, [message, terminer]);
+  return { ouvert, ouvrir, fermer, terminer, onModifie };
 }

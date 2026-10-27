@@ -1,27 +1,10 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { PackagePlus, PackageMinus, Wrench } from 'lucide-react';
 import Modal from '../../../components/Modal';
 import { Alerte, Champ, Chargement, EnTetePage, EtatVide } from '../../../components/app/AppKit';
-
-const ETAT_LABELS = {
-  neuf: 'Neuf',
-  bon: 'Bon état',
-  usage: 'Usagé',
-  a_reparer: 'À réparer',
-  hors_service: 'Hors service',
-};
-
-const CATEGORIE_LABELS = {
-  outil: 'Outil',
-  engin: 'Engin',
-  echafaudage: 'Échafaudage',
-  protection: 'Protection',
-  mesure: 'Mesure',
-  autre: 'Autre',
-};
+import FormulaireMateriel, { CATEGORIE_LABELS, ETAT_LABELS } from '../../../components/ressources/FormulaireMateriel';
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '—');
@@ -35,6 +18,8 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showModal, setShowModal] = useState(false);
+  // Dans le modal : ajout au parc d'un équipement absent de la liste, puis retour à l'affectation
+  const [creation, setCreation] = useState(false);
   const [form, setForm] = useState(FORM_VIDE);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -67,6 +52,12 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
   }, []);
 
   useEffect(() => { fetchAffectations(); fetchDisponible(); }, [fetchAffectations, fetchDisponible]);
+
+  const materielCree = async ({ id_materiel }) => {
+    await fetchDisponible();
+    setForm((prev) => ({ ...prev, id_materiel: String(id_materiel) }));
+    setCreation(false);
+  };
 
   const handleFormChange = (field) => (e) => setForm((prev) => ({ ...prev, [field]: e.target.value }));
 
@@ -113,7 +104,7 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
       <EnTetePage
         titre="Matériel sur site"
         description={`${affectations.length} équipement${affectations.length > 1 ? 's' : ''} affecté${affectations.length > 1 ? 's' : ''}`}
-        actions={<button type="button" onClick={() => { setForm(FORM_VIDE()); setFormError(''); setShowModal(true); }} className="btn btn-primary"><PackagePlus className="w-4 h-4" aria-hidden="true" /> Affecter du matériel</button>}
+        actions={<button type="button" onClick={() => { setForm(FORM_VIDE()); setFormError(''); setCreation(false); setShowModal(true); }} className="btn btn-primary"><PackagePlus className="w-4 h-4" aria-hidden="true" /> Affecter du matériel</button>}
       />
 
       {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
@@ -155,7 +146,10 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
         </ul>
       )}
 
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Affecter du matériel">
+      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={creation ? 'Ajouter au parc' : 'Affecter du matériel'}>
+        {creation ? (
+          <FormulaireMateriel onSaved={materielCree} onCancel={() => setCreation(false)} />
+        ) : (
         <form onSubmit={handleAffecter} className="space-y-4">
           <Alerte>{formError}</Alerte>
           <Champ label="Équipement *" htmlFor="m-materiel">
@@ -168,11 +162,10 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
               ))}
             </select>
           </Champ>
-          {materielDisponible.length === 0 && (
-            <p className="text-[15px] text-app-muted">
-              Aucun équipement disponible. <Link href="/materiel/nouveau" className="font-semibold text-app-accent-text hover:underline">Ajouter au parc</Link>
-            </p>
-          )}
+          <p className="text-[15px] text-app-muted">
+            {materielDisponible.length === 0 ? 'Aucun équipement disponible.' : 'L’équipement n’est pas dans la liste ?'}{' '}
+            <button type="button" onClick={() => setCreation(true)} className="font-semibold text-app-accent-text hover:underline">Ajouter au parc</button>
+          </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Champ label="Date de sortie *" htmlFor="m-sortie">
               <input id="m-sortie" type="date" value={form.date_sortie} onChange={handleFormChange('date_sortie')} className="input-neu" required />
@@ -191,6 +184,7 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
             <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Affectation…' : 'Affecter'}</button>
           </div>
         </form>
+        )}
       </Modal>
 
       <Modal isOpen={!!retourItem} onClose={() => setRetourItem(null)} title={retourItem ? `Retour : ${retourItem.nom}` : ''}>

@@ -1,10 +1,10 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { UserPlus, UserMinus, Users } from 'lucide-react';
 import Modal from '../../../components/Modal';
 import { Alerte, Champ, Chargement, EnTetePage, EtatVide } from '../../../components/app/AppKit';
+import FormulaireOuvrier from '../../../components/ressources/FormulaireOuvrier';
 
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -20,6 +20,8 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
   const [saving, setSaving] = useState(false);
   const [removing, setRemoving] = useState({});
   const [showModal, setShowModal] = useState(false);
+  // Dans le modal : création d'un ouvrier absent de la liste, puis retour à l'affectation
+  const [creation, setCreation] = useState(false);
   const [form, setForm] = useState({ id_ouvrier: '', date_debut: aujourdhui(), role_chantier: '' });
 
   const fetchEquipe = useCallback(async () => {
@@ -37,19 +39,30 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
     }
   }, [id]);
 
-  useEffect(() => {
-    fetchEquipe();
+  const chargerOuvriers = useCallback(() => (
     fetch('/api/ouvriers?limit=200&statut=actif')
       .then((r) => r.json())
       .then((j) => { if (j.success) setOuvriersDisponibles(j.data || []); })
-      .catch(() => {});
-  }, [fetchEquipe]);
+      .catch(() => {})
+  ), []);
+
+  useEffect(() => {
+    fetchEquipe();
+    chargerOuvriers();
+  }, [fetchEquipe, chargerOuvriers]);
+
+  const ouvrierCree = async ({ id_ouvrier }) => {
+    await chargerOuvriers();
+    setForm((prev) => ({ ...prev, id_ouvrier: String(id_ouvrier) }));
+    setCreation(false);
+  };
 
   const handleFormChange = (field) => (e) => setForm((prev) => ({ ...prev, [field]: e.target.value }));
 
   const ouvrir = () => {
     setForm({ id_ouvrier: '', date_debut: aujourdhui(), role_chantier: '' });
     setFormError('');
+    setCreation(false);
     setShowModal(true);
   };
 
@@ -139,7 +152,10 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
         </ul>
       )}
 
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Affecter un ouvrier">
+      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={creation ? 'Nouvel ouvrier' : 'Affecter un ouvrier'}>
+        {creation ? (
+          <FormulaireOuvrier onSaved={ouvrierCree} onCancel={() => setCreation(false)} />
+        ) : (
         <form onSubmit={handleAffecter} className="space-y-4">
           <Alerte>{formError}</Alerte>
           <Champ label="Ouvrier *" htmlFor="e-ouvrier">
@@ -150,11 +166,10 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
               ))}
             </select>
           </Champ>
-          {disponibles.length === 0 && (
-            <p className="text-[15px] text-app-muted">
-              Aucun ouvrier disponible. <Link href="/equipes/nouveau" className="font-semibold text-app-accent-text hover:underline">Ajouter un ouvrier</Link>
-            </p>
-          )}
+          <p className="text-[15px] text-app-muted">
+            {disponibles.length === 0 ? 'Aucun ouvrier disponible.' : 'L’ouvrier n’est pas dans la liste ?'}{' '}
+            <button type="button" onClick={() => setCreation(true)} className="font-semibold text-app-accent-text hover:underline">Créer un ouvrier</button>
+          </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <Champ label="Date de début *" htmlFor="e-debut">
               <input id="e-debut" type="date" value={form.date_debut} onChange={handleFormChange('date_debut')} className="input-neu" required />
@@ -168,6 +183,7 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
             <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Affectation…' : 'Affecter'}</button>
           </div>
         </form>
+        )}
       </Modal>
     </>
   );

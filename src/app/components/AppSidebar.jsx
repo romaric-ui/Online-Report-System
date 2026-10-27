@@ -9,6 +9,7 @@ import {
   FileText, Eye, Zap, Download, Upload,
 } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
+import { ouvrirNouveauChantier } from './chantier/NouveauChantier';
 
 const isActive = (pathname, href) => {
   const exactRoutes = ['/dashboard-projet', '/dashboard-projet/equipe', '/abonnement', '/parametres', '/dashboard'];
@@ -20,7 +21,7 @@ const isActive = (pathname, href) => {
 const ADMIN_GROUPS = [
   { title: 'Suivi', links: [
     { label: 'Mes projets',   icon: LayoutDashboard, href: '/dashboard-projet' },
-    { label: 'Mes chantiers', icon: Building2,       href: '/chantiers', addHref: '/chantiers/nouveau' },
+    { label: 'Mes chantiers', icon: Building2,       href: '/chantiers', ajoutChantier: true },
   ] },
   { title: 'Ressources', links: [
     { label: 'Ouvriers', icon: Users,  href: '/equipes' },
@@ -40,7 +41,7 @@ const ADMIN_GROUPS = [
 const USER_GROUPS = [
   { title: 'Suivi', links: [
     { label: 'Mes projets',   icon: LayoutDashboard, href: '/dashboard-projet' },
-    { label: 'Mes chantiers', icon: Building2,       href: '/chantiers', addHref: '/chantiers/nouveau' },
+    { label: 'Mes chantiers', icon: Building2,       href: '/chantiers', ajoutChantier: true },
   ] },
   { title: 'Ressources', links: [
     { label: 'Ouvriers', icon: Users,  href: '/equipes' },
@@ -126,7 +127,7 @@ export default function AppSidebar({ onNavigate }) {
                       href={link.href}
                       onClick={onNavigate}
                       aria-current={active ? 'page' : undefined}
-                      className={`relative flex items-center gap-3 h-sb-item pl-4 ${link.addHref ? 'pr-10' : 'pr-3'} rounded-sb border text-ui-base transition-colors duration-150 motion-reduce:transition-none ${focusRing} ${
+                      className={`relative flex items-center gap-3 h-sb-item pl-4 ${link.ajoutChantier ? 'pr-10' : 'pr-3'} rounded-sb border text-ui-base transition-colors duration-150 motion-reduce:transition-none ${focusRing} ${
                         active
                           ? 'bg-sb-active border-sb-border text-sb-text font-semibold'
                           : 'border-transparent text-sb-muted font-medium hover:bg-sb-hover hover:text-sb-text'
@@ -141,12 +142,12 @@ export default function AppSidebar({ onNavigate }) {
                       />
                       <span className="flex-1 truncate">{link.label}</span>
                     </Link>
-                    {link.addHref && (
+                    {link.ajoutChantier && (
                       <button
                         type="button"
                         onClick={() => {
                           if (onNavigate) onNavigate();
-                          router.push(link.addHref);
+                          ouvrirNouveauChantier();
                         }}
                         aria-label="Nouveau chantier"
                         title="Nouveau chantier"
