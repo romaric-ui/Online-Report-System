@@ -1,5 +1,3 @@
-import fs from 'fs';
-import path from 'path';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { BaseRepository } from '../../../../../../lib/repositories/base.repository.js';
@@ -7,8 +5,10 @@ import { chantierRepo } from '../../../../../../lib/repositories/chantier.reposi
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { enregistrerFichier, extensionImage, nomUnique } from '../../../../../../lib/fichiers.js';
 
 const photoRepo = new BaseRepository('PhotoChantier', 'id_photo');
+const MAX_PHOTO_SIZE = 15 * 1024 * 1024; // 15 Mo
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -40,10 +40,7 @@ function parseBase64Image(base64Image) {
   if (!matches) {
     throw new ValidationError('Image en base64 invalide');
   }
-  const mimeType = matches[1];
-  const data = matches[2];
-  const extension = mimeType.split('/')[1] || 'jpg';
-  return { buffer: Buffer.from(data, 'base64'), extension };
+  return { buffer: Buffer.from(matches[2], 'base64'), extension: extensionImage(matches[1]) };
 }
 
 async function parsePhotoRequest(request) {
@@ -68,33 +65,29 @@ async function parsePhotoRequest(request) {
   throw new ValidationError('Content-Type non supporté. Utilisez application/json ou multipart/form-data');
 }
 
+// L'extension vient du type MIME vérifié, jamais du nom envoyé par le client
 async function savePhotoFile(chantierId, fileData) {
-  const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'chantiers', String(chantierId));
-  await fs.promises.mkdir(uploadDir, { recursive: true });
-
-  let filename;
   let buffer;
+  let extension;
 
   if (fileData.file) {
     const file = fileData.file;
     if (typeof file.arrayBuffer !== 'function') {
       throw new ValidationError('Fichier invalide');
     }
+    extension = extensionImage(file.type);
     buffer = Buffer.from(await file.arrayBuffer());
-    const originalName = file.name || `photo_${Date.now()}.jpg`;
-    const ext = path.extname(originalName) || '.jpg';
-    filename = `${Date.now()}-${Math.random().toString(36).slice(2)}${ext}`;
   } else if (fileData.base64Image) {
-    const parsed = parseBase64Image(fileData.base64Image);
-    buffer = parsed.buffer;
-    filename = `${Date.now()}-${Math.random().toString(36).slice(2)}.${parsed.extension}`;
+    ({ buffer, extension } = parseBase64Image(fileData.base64Image));
   } else {
     throw new ValidationError('Fichier photo requis');
   }
 
-  const filePath = path.join(uploadDir, filename);
-  await fs.promises.writeFile(filePath, buffer);
-  return `/uploads/chantiers/${chantierId}/${filename}`;
+  if (buffer.length > MAX_PHOTO_SIZE) {
+    throw new ValidationError('Photo trop volumineuse (max 15 Mo)');
+  }
+
+  return enregistrerFichier(['chantiers', chantierId], nomUnique(extension), buffer);
 }
 
 async function handleGET(request, { params }) {

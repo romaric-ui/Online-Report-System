@@ -167,7 +167,7 @@ export default function ChantierPhotosPage({ params: paramsPromise }) {
             <form onSubmit={handleSubmit} className="space-y-5">
               <label className="block space-y-2">
                 <span className="text-sm font-medium text-slate-700">Fichier photo</span>
-                <input type="file" accept="image/*" onChange={handleFileChange} className="w-full text-slate-700" />
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange} className="w-full text-slate-700" />
               </label>
 
               <label className="block space-y-2">

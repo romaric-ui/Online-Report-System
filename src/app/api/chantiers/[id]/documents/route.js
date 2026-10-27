@@ -1,8 +1,7 @@
 import { getServerSession } from 'next-auth';
-import { writeFile, mkdir, unlink } from 'fs/promises';
-import { existsSync } from 'fs';
 import path from 'path';
 import { authOptions } from '../../../auth/[...nextauth]/options';
+import { enregistrerFichier, supprimerFichier, nomUnique } from '../../../../../../lib/fichiers.js';
 import { documentRepo } from '../../../../../../lib/repositories/document.repository.js';
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
@@ -112,22 +111,13 @@ async function handlePOST(request, { params }) {
     throw new ValidationError('Type de fichier non accepté');
   }
 
-  // Créer le dossier de destination
-  const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'chantiers', String(chantierId), 'documents');
-  if (!existsSync(uploadDir)) {
-    await mkdir(uploadDir, { recursive: true });
-  }
-
-  // Nom de fichier unique
-  const timestamp    = Date.now();
-  const random       = Math.random().toString(36).substring(2, 8);
-  const nomFichier   = `${timestamp}_${random}.${ext}`;
-  const cheminComplet = path.join(uploadDir, nomFichier);
-  const cheminRelatif = `/uploads/chantiers/${chantierId}/documents/${nomFichier}`;
-
-  // Écrire sur le disque
-  const bytes  = await file.arrayBuffer();
-  await writeFile(cheminComplet, Buffer.from(bytes));
+  // Stockage privé (hors public/), servi par /api/fichiers après contrôle d'accès
+  const nomFichier    = nomUnique(ext);
+  const cheminRelatif = await enregistrerFichier(
+    ['chantiers', chantierId, 'documents'],
+    nomFichier,
+    Buffer.from(await file.arrayBuffer())
+  );
 
   // Enregistrer en base
   const doc = await documentRepo.create({
@@ -166,11 +156,8 @@ async function handleDELETE(request, { params }) {
     throw new AuthorizationError('Non autorisé pour ce document');
   }
 
-  // Supprimer le fichier physique
-  const cheminComplet = path.join(process.cwd(), 'public', doc.chemin_fichier);
-  if (existsSync(cheminComplet)) {
-    await unlink(cheminComplet);
-  }
+  // Supprimer le fichier physique (chemin contrôlé : aucune sortie du stockage possible)
+  await supprimerFichier(doc.chemin_fichier);
 
   await documentRepo.delete(idDoc);
   return successResponse({ message: 'Document supprimé avec succès' });

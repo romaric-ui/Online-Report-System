@@ -204,9 +204,9 @@ export default function ParametresPage() {
                     style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}>
                     {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                     {uploading ? 'Upload...' : 'Choisir un logo'}
-                    <input type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" onChange={handleLogoUpload} className="hidden" />
+                    <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload} className="hidden" />
                   </label>
-                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>PNG, JPG, SVG, WEBP — max 2 MB</p>
+                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>PNG, JPG ou WebP — 2 Mo max.</p>
                 </div>
                 {form.logo_url && (
                   <button onClick={() => set('logo_url', '')} className="text-xs text-red-500 hover:underline">Supprimer</button>

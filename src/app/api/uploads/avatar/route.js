@@ -4,6 +4,7 @@ import { connectDB } from '../../../../../lib/database.js';
 import { writeFile, mkdir } from 'fs/promises';
 import { existsSync } from 'fs';
 import path from 'path';
+import { extensionImage } from '../../../../../lib/fichiers.js';
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
@@ -33,8 +34,9 @@ export async function POST(request) {
       await mkdir(UPLOAD_DIR, { recursive: true });
     }
 
-    const ext = path.extname(file.name) || '.jpg';
-    const filename = `avatar_${session.user.id}_${Date.now()}${ext}`;
+    // Extension d'après le type vérifié, jamais d'après le nom envoyé
+    const ext = extensionImage(file.type);
+    const filename = `avatar_${session.user.id}_${Date.now()}.${ext}`;
     const filePath = path.join(UPLOAD_DIR, filename);
     const publicUrl = `/uploads/avatars/${filename}`;
 

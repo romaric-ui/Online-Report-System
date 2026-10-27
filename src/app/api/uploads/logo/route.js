@@ -6,6 +6,7 @@ import { connectDB } from '../../../../../lib/database.js';
 import { AuthenticationError, ValidationError } from '../../../../../lib/errors/index.js';
 import { writeFile, mkdir } from 'fs/promises';
 import { join } from 'path';
+import { extensionImage } from '../../../../../lib/fichiers.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try { return await handler(request, context); }
@@ -22,15 +23,12 @@ async function handlePOST(request) {
 
   if (!file) throw new ValidationError('Aucun fichier fourni');
 
-  const type = file.type || '';
-  if (!['image/png', 'image/jpeg', 'image/jpg', 'image/svg+xml', 'image/webp'].includes(type)) {
-    throw new ValidationError('Format accepté : PNG, JPG, SVG, WEBP');
-  }
+  // SVG refusé : il peut contenir du script et ce dossier est public
+  const ext = extensionImage(file.type);
   if (file.size > 2 * 1024 * 1024) {
-    throw new ValidationError('Taille max : 2 MB');
+    throw new ValidationError('Taille max : 2 Mo');
   }
 
-  const ext = type === 'image/svg+xml' ? 'svg' : type === 'image/webp' ? 'webp' : type === 'image/png' ? 'png' : 'jpg';
   const filename = `logo_${entrepriseId}_${Date.now()}.${ext}`;
   const uploadDir = join(process.cwd(), 'public', 'uploads', 'logos');
 

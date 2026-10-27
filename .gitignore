@@ -58,3 +58,7 @@ test-inscription.json
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Fichiers envoyés par les utilisateurs (jamais dans Git)
+/storage/
+/public/uploads/

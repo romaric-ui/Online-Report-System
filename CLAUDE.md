@@ -9,6 +9,12 @@ Application Next.js 15 (App Router) + Tailwind 3 de gestion de chantier BTP, uti
 - **Git** : un seul commit par lot de travail, message en français, **sans ligne `Co-Authored-By` ni aucune mention de Claude**. Ne pas pousser sans demande explicite.
 - **Échanges** : répondre directement aux questions ; limiter les commandes à valider quand l'information est déjà connue.
 
+## Fichiers envoyés
+
+- **Fichiers de chantier** (photos, documents) : jamais dans `public/`. Ils passent par `lib/fichiers.js` (`enregistrerFichier`, `supprimerFichier`), rangés dans `storage/uploads/` (ou `UPLOADS_DIR`), et sont servis par `/api/fichiers/[...chemin]`, qui exige une session et l'appartenance à l'entreprise du chantier. Les adresses en base gardent la forme `/uploads/chantiers/...`, redirigées vers cette route par `next.config.ts`.
+- **Extension** : toujours déduite du type MIME vérifié (`extensionImage`), jamais du nom envoyé. Pas de SVG.
+- Avatars et logos restent publics dans `public/uploads/` (non sensibles). `storage/` et `public/uploads/` sont exclus de Git.
+
 ## Authentification
 
 - **Connexion** : NextAuth (`src/app/api/auth/[...nextauth]/options.js`), credentials + Google, session JWT. Il n'y a pas d'autre route de connexion.
