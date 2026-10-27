@@ -37,7 +37,7 @@ export async function middleware(request) {
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: https://www.google.com",
     "font-src 'self' data:",
     "connect-src 'self'",
     "object-src 'none'",
@@ -69,9 +69,10 @@ export async function middleware(request) {
   // Vérifier la session
   const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
 
-  // Pas connecté → accueil
+  // Pas connecté → accueil, ou connexion admin pour le back-office
   if (!token) {
-    return NextResponse.redirect(new URL('/', request.url));
+    const isAdminPath = pathname === '/admin' || pathname.startsWith('/admin/');
+    return NextResponse.redirect(new URL(isAdminPath ? '/admin-login' : '/', request.url));
   }
 
   // Compte bloqué ou supprimé depuis la connexion → déconnexion
@@ -106,4 +107,4 @@ export const config = {
   matcher: [
     '/((?!api|_next/static|_next/image|favicon.ico).*)',
   ],
-};
+};

@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { rateLimitCheck, rateLimitReset, getClientIp } from '../../../../../lib/security.js';
 import { SECURITY_CONFIG } from '../../../../../lib/security-config.js';
+import { consommerJetonConnexion } from '../../../../../lib/jeton-connexion.js';
 
 // Le jeton relit le compte en base au plus une fois par minute :
 // un blocage, un changement de rôle ou d'entreprise s'applique sans reconnexion.
@@ -78,6 +79,31 @@ export const authOptions = {
         } catch (error) {
           // Erreurs metier remontees telles quelles vers NextAuth
           if (['ACCOUNT_BLOCKED', 'EMAIL_NOT_VERIFIED', 'RATE_LIMITED'].includes(error.message)) throw error;
+          return null;
+        }
+      }
+    }),
+    // Jeton à usage unique remis par /api/auth/verify-otp juste après la vérification de l'email
+    CredentialsProvider({
+      id: 'jeton',
+      name: 'Jeton',
+      credentials: { token: { label: 'Jeton', type: 'text' } },
+      async authorize(credentials) {
+        try {
+          const userId = await consommerJetonConnexion(credentials?.token);
+          if (!userId) return null;
+
+          const user = await userRepo.findOneBy('id_utilisateur = ?', [userId]);
+          if (!user || user.statut === 'bloque' || Number(user.email_verifie) !== 1) return null;
+
+          return {
+            id: user.id_utilisateur.toString(),
+            email: user.email,
+            name: `${user.prenom} ${user.nom}`,
+            role: user.id_role === 1 ? 'admin' : 'user'
+          };
+        } catch (error) {
+          console.error('Connexion par jeton:', error);
           return null;
         }
       }

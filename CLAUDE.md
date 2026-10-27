@@ -5,7 +5,7 @@ Application Next.js 15 (App Router) + Tailwind 3 de gestion de chantier BTP, uti
 ## Environnement et conventions
 
 - **Base de données** : MySQL local sous WAMP, base `onlinereports` (`localhost`, `root`). Ignorer la configuration Aiven de `lib/database.js`.
-- **Migrations** : fichiers numérotés dans `database/migrations/` (dernière : `015_auth_tentatives.sql`), à reporter aussi dans `database/schema.sql`. Ne jamais les exécuter soi-même : donner le SQL, l'utilisateur le lance dans phpMyAdmin.
+- **Migrations** : fichiers numérotés dans `database/migrations/` (dernière : `016_jeton_connexion.sql`), à reporter aussi dans `database/schema.sql`. Ne jamais les exécuter soi-même : donner le SQL, l'utilisateur le lance dans phpMyAdmin.
 - **Git** : un seul commit par lot de travail, message en français, **sans ligne `Co-Authored-By` ni aucune mention de Claude**. Ne pas pousser sans demande explicite.
 - **Échanges** : répondre directement aux questions ; limiter les commandes à valider quand l'information est déjà connue.
 
@@ -21,8 +21,10 @@ Application Next.js 15 (App Router) + Tailwind 3 de gestion de chantier BTP, uti
 - **Codes à 6 chiffres** (vérification d'email, mot de passe oublié) : tout passe par `lib/auth-codes.js` (génération `crypto`, 5 essais max par code, colonne `tentatives`). Un code est toujours lié au compte qui porte l'email : ne jamais accepter un `userId` venu du client.
 - **Limites de tentatives** : `rateLimitCheck(clé, max, fenêtre)` et `getClientIp()` dans `lib/security.js`, réglages dans `lib/security-config.js`. Compteurs en mémoire, valables pour un seul serveur Node.
 - **Redirection après connexion** : `homeUrlFor()` dans `lib/auth-redirect.js`, seule règle à utiliser.
-- **Session** : le jeton relit le compte en base au plus une fois par minute. Un compte bloqué perd son identité de session, et le middleware le déconnecte. Le middleware réserve aussi `/admin/*` aux admins.
-- **Limite connue** : le mot de passe passe par `sessionStorage` (`otp_pwd`) pour la connexion automatique après vérification d'email. À remplacer un jour par un jeton à usage unique.
+- **Session** : le jeton relit le compte en base au plus une fois par minute. Un compte bloqué perd son identité de session, et le middleware le déconnecte. Le middleware réserve aussi `/admin/*` aux admins (sans session : renvoi vers `/admin-login`, seule page de connexion admin).
+- **Middleware** : `src/middleware.js` (il doit rester dans `src/`, sinon Next l'ignore sans prévenir). Vérifier dans `.next/server/middleware-manifest.json` qu'il est bien compilé.
+- **Connexion après vérification d'email** : `/api/auth/verify-otp` remet un jeton à usage unique (`lib/jeton-connexion.js`, table `JetonConnexion`, 5 minutes, seul le sha256 est stocké), échangé par `signIn('jeton', { token })`. Jamais de mot de passe dans `sessionStorage` ni dans l'URL.
+- **Pages de connexion** : `/verify-otp` est la seule page de saisie du code (`/verify-email` y redirige), `/reset-password` le seul parcours de mot de passe oublié (`/forgot-password` le réexporte). Elles utilisent les briques de `src/app/components/auth/AuthKit.jsx` (`AuthShell`, `Champ`, `ChampMotDePasse`, `CodeSixChiffres`, `Etapes`, `Alerte`) ; les règles de mot de passe côté client (`erreurMotDePasse`) reprennent `validatePassword()`.
 
 ## Système de design
 
@@ -32,7 +34,7 @@ Direction : sobre, professionnel, dense mais lisible. Palette BTP : gris ardoise
 - `src/app/globals.css` : variables CSS (palette, polices, espacements, rôles `--sb-*` de la sidebar avec leur version sombre sous `[data-theme="dark"]`).
 - `tailwind.config.js` : les mêmes tokens exposés en classes Tailwind.
 - `src/app/layout.tsx` : chargement des polices via `next/font/google` (variables `--font-barlow`, `--font-barlow-condensed`, `--font-plex-mono`).
-- Le mode sombre est piloté par `data-theme="dark"` sur `<html>` (voir `ThemeToggle.jsx`), pas par `prefers-color-scheme`.
+- Le mode sombre est piloté par `data-theme="dark"` sur `<html>` (voir `ThemeToggle.jsx`), pas par `prefers-color-scheme`. Un script en ligne dans `layout.tsx` l'applique avant le premier affichage.
 
 ### Palette
 | Token Tailwind | Valeur | Usage |

@@ -1,55 +1,62 @@
-// Composant de connexion/inscription
+// Fenêtre de connexion / inscription de l'accueil
 "use client";
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { signIn } from "next-auth/react";
+import { X, Building2 } from "lucide-react";
 import GoogleSignInButton from "./GoogleSignInButton";
+import { Alerte, Champ, ChampMotDePasse, Separateur, Logotype, erreurMotDePasse, AIDE_MOT_DE_PASSE } from "./auth/AuthKit";
 import { homeUrlFor } from "../../../lib/auth-redirect";
 
 // Messages des erreurs renvoyées par NextAuth (result.error)
 const LOGIN_ERRORS = {
   CredentialsSignin: "Email ou mot de passe incorrect.",
-  ACCOUNT_BLOCKED: "Votre compte a été bloqué. Veuillez contacter le service client.",
+  ACCOUNT_BLOCKED: "Votre compte a été bloqué. Contactez le service client.",
   RATE_LIMITED: "Trop de tentatives de connexion. Réessayez dans 15 minutes.",
 };
 
-export default function AuthModal({ isOpen, onClose, onLogin, initialError = null }) {
+const VIDE = { nom: "", prenom: "", email: "", telephone: "", password: "", confirmPassword: "" };
+
+export default function AuthModal({ isOpen, onClose, initialError = null }) {
   const [isLoginMode, setIsLoginMode] = useState(true);
-  const [formData, setFormData] = useState({
-    nom: "",
-    prenom: "",
-    email: "",
-    telephone: "",
-    password: "",
-    confirmPassword: "",
-  });
+  const [formData, setFormData] = useState(VIDE);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [champErreurs, setChampErreurs] = useState({});
   const [emailNotVerified, setEmailNotVerified] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   useEffect(() => {
     if (initialError === "EMAIL_NOT_VERIFIED") {
       setEmailNotVerified(true);
-      setError(
-        'Votre email n\'est pas encore vérifié. Saisissez votre mot de passe puis cliquez sur "Renvoyer le code".'
-      );
+      setError("Votre email n'est pas encore vérifié. Saisissez-le puis demandez un nouveau code.");
     } else if (initialError === "ACCOUNT_BLOCKED") {
-      setError("Votre compte a été bloqué. Veuillez contacter le service client.");
+      setError(LOGIN_ERRORS.ACCOUNT_BLOCKED);
     }
   }, [initialError]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [isOpen, onClose]);
+
+  const changerMode = (login) => {
+    setIsLoginMode(login);
+    setError("");
+    setChampErreurs({});
+    setEmailNotVerified(false);
+    setFormData(f => ({ ...VIDE, email: f.email }));
+  };
+
   const handleResendOtp = async () => {
     if (!formData.email) {
-      setError("Veuillez saisir votre email avant de demander un nouveau code.");
+      setChampErreurs({ email: "Saisissez votre email pour recevoir un nouveau code." });
       return;
     }
     setError("");
     setLoading(true);
     try {
-      if (formData.password) {
-        sessionStorage.setItem("otp_pwd", formData.password);
-      }
       const res = await fetch("/api/auth/send-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -62,98 +69,84 @@ export default function AuthModal({ isOpen, onClose, onLogin, initialError = nul
       const data = await res.json().catch(() => ({}));
       setError(data?.error || "Impossible d'envoyer le code. Réessayez plus tard.");
     } catch {
-      setError("Erreur réseau lors de l'envoi du code.");
+      setError("Erreur réseau pendant l'envoi du code.");
     } finally {
       setLoading(false);
     }
+  };
+
+  const inscrire = async () => {
+    const erreurMdp = erreurMotDePasse(formData.password);
+    if (erreurMdp) {
+      setChampErreurs({ password: erreurMdp });
+      return;
+    }
+    if (formData.password !== formData.confirmPassword) {
+      setChampErreurs({ confirmPassword: "Les deux mots de passe ne correspondent pas." });
+      return;
+    }
+
+    const response = await fetch("/api/auth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        nom: formData.nom,
+        prenom: formData.prenom,
+        email: formData.email,
+        telephone: formData.telephone,
+        password: formData.password,
+      }),
+    });
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+      if (response.status === 409) {
+        setChampErreurs({ email: "Un compte existe déjà avec cet email. Connectez-vous." });
+        return;
+      }
+      setError(data.error || "Erreur lors de l'inscription.");
+      return;
+    }
+
+    if (data.requiresVerification) {
+      window.location.href = `/verify-otp?email=${encodeURIComponent(data.email || formData.email)}`;
+      return;
+    }
+
+    const result = await signIn("credentials", { email: formData.email, password: formData.password, redirect: false });
+    if (!result?.ok) throw new Error("Connexion automatique impossible");
+    onClose();
+    window.location.reload();
+  };
+
+  const connecter = async () => {
+    const result = await signIn("credentials", { email: formData.email, password: formData.password, redirect: false });
+
+    if (!result?.ok) {
+      if (result?.error === "EMAIL_NOT_VERIFIED") {
+        setEmailNotVerified(true);
+        setError("Votre email n'est pas encore vérifié. Recevez un nouveau code pour l'activer.");
+        return;
+      }
+      setError(LOGIN_ERRORS[result?.error] || "Une erreur est survenue. Réessayez.");
+      return;
+    }
+
+    onClose();
+    const sessionData = await fetch("/api/auth/session").then(r => r.json());
+    window.location.href = homeUrlFor(sessionData?.user);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
     setError("");
+    setChampErreurs({});
     setEmailNotVerified(false);
-
     try {
-      if (!isLoginMode) {
-        if (formData.password !== formData.confirmPassword) {
-          setError("Les mots de passe ne correspondent pas");
-          setLoading(false);
-          return;
-        }
-
-        const response = await fetch("/api/auth/register", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            nom: formData.nom,
-            prenom: formData.prenom,
-            email: formData.email,
-            telephone: formData.telephone,
-            password: formData.password,
-          }),
-        });
-
-        const data = await response.json();
-
-        if (!response.ok) {
-          if (response.status === 409) {
-            setError(
-              "Un compte existe déjà avec cet email. Connectez-vous ou utilisez un autre email."
-            );
-            setLoading(false);
-            return;
-          }
-          setError(data.error || "Erreur lors de l'inscription");
-          return;
-        }
-
-        if (data.requiresVerification) {
-          const name = `${formData.prenom} ${formData.nom}`;
-          window.location.href = `/verify-email?email=${encodeURIComponent(data.email)}&name=${encodeURIComponent(name)}`;
-          return;
-        }
-
-        const result = await signIn("credentials", {
-          email: formData.email,
-          password: formData.password,
-          redirect: false,
-        });
-
-        if (result?.ok) {
-          onClose();
-          window.location.reload();
-        } else {
-          throw new Error("Erreur lors de la connexion automatique");
-        }
-      } else {
-        const result = await signIn("credentials", {
-          email: formData.email,
-          password: formData.password,
-          redirect: false,
-        });
-
-        if (!result?.ok) {
-          if (result?.error === "EMAIL_NOT_VERIFIED") {
-            setEmailNotVerified(true);
-            setError(
-              "Votre email n'est pas encore vérifié. Cliquez ci-dessous pour recevoir un nouveau code."
-            );
-            setLoading(false);
-            return;
-          }
-          setError(LOGIN_ERRORS[result?.error] || "Une erreur est survenue. Veuillez réessayer.");
-          return;
-        }
-
-        onClose();
-
-        const sessionResponse = await fetch("/api/auth/session");
-        const sessionData = await sessionResponse.json();
-        window.location.href = homeUrlFor(sessionData?.user);
-      }
+      await (isLoginMode ? connecter() : inscrire());
     } catch {
-      setError("Une erreur est survenue. Veuillez réessayer.");
+      setError("Une erreur est survenue. Réessayez.");
     } finally {
       setLoading(false);
     }
@@ -161,262 +154,132 @@ export default function AuthModal({ isOpen, onClose, onLogin, initialError = nul
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
+    if (champErreurs[e.target.name]) setChampErreurs({ ...champErreurs, [e.target.name]: undefined });
   };
 
   if (!isOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 flex items-center justify-center z-50 p-4"
-      style={{ background: "rgba(0,0,0,0.5)" }}
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 overflow-y-auto bg-app-overlay"
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <div
-        className="w-full max-w-md rounded-2xl p-6 overflow-y-auto max-h-[90vh]"
-        style={{
-          background: "var(--bg-surface)",
-          boxShadow: "var(--shadow-neu-raised)",
-        }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-titre"
+        className="w-full max-w-[480px] my-auto rounded-2xl bg-app-surface text-app-text border border-app-border overflow-hidden"
       >
-        {/* Header */}
-        <div className="flex justify-between items-center mb-6">
-          <h2
-            className="text-2xl font-bold"
-            style={{ color: "var(--color-text-primary)" }}
-          >
-            {isLoginMode ? "Connexion" : "Inscription"}
-          </h2>
+        <div className="flex items-center justify-between px-6 h-16 bg-nuit text-craie">
+          <Logotype />
           <button
+            type="button"
             onClick={onClose}
-            className="text-2xl transition hover:opacity-60"
-            style={{ color: "var(--color-text-muted)" }}
+            aria-label="Fermer"
+            className="w-10 h-10 -mr-2 flex items-center justify-center rounded-full text-craie-2 hover:text-craie hover:bg-white/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange-vif"
           >
-            ×
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Bloc erreur / avertissement */}
-        {error && (
-          <div
-            className="rounded-xl p-4 mb-4 text-sm font-medium"
-            style={{
-              background: emailNotVerified
-                ? "rgba(251,191,36,0.1)"
-                : "rgba(239,68,68,0.1)",
-              color: emailNotVerified
-                ? "var(--color-warning, #d97706)"
-                : "var(--color-danger)",
-              border: emailNotVerified
-                ? "1px solid rgba(251,191,36,0.3)"
-                : "1px solid rgba(239,68,68,0.2)",
-            }}
-          >
-            {error}
-            {emailNotVerified && (
+        <div className="px-6 sm:px-8 pt-6 pb-8">
+          <h2 id="auth-titre" className="sr-only">{isLoginMode ? "Connexion" : "Créer un compte"}</h2>
+
+          <div role="tablist" aria-label="Connexion ou inscription" className="grid grid-cols-2 p-1 rounded-lg bg-app-subtle border border-app-border mb-6">
+            {[[true, "Se connecter"], [false, "Créer un compte"]].map(([mode, label]) => (
               <button
+                key={label}
                 type="button"
-                onClick={handleResendOtp}
-                disabled={loading}
-                className="mt-3 btn btn-primary w-full"
+                role="tab"
+                aria-selected={isLoginMode === mode}
+                onClick={() => changerMode(mode)}
+                className={`h-10 rounded-md text-[15px] font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${isLoginMode === mode ? "bg-app-surface text-app-text border border-app-border" : "text-app-muted hover:text-app-text"}`}
               >
-                {loading ? "Envoi du code..." : "Renvoyer le code de vérification"}
+                {label}
               </button>
-            )}
-          </div>
-        )}
-
-        {/* Formulaire */}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {!isLoginMode && (
-            <>
-              <div>
-                <label className="input-neu-label">Prénom</label>
-                <input
-                  type="text"
-                  name="prenom"
-                  value={formData.prenom}
-                  onChange={handleChange}
-                  required={!isLoginMode}
-                  className="input-neu"
-                  placeholder="Votre prénom"
-                />
-              </div>
-              <div>
-                <label className="input-neu-label">Nom</label>
-                <input
-                  type="text"
-                  name="nom"
-                  value={formData.nom}
-                  onChange={handleChange}
-                  required={!isLoginMode}
-                  className="input-neu"
-                  placeholder="Votre nom"
-                />
-              </div>
-              <div>
-                <label className="input-neu-label">Téléphone (optionnel)</label>
-                <input
-                  type="tel"
-                  name="telephone"
-                  value={formData.telephone}
-                  onChange={handleChange}
-                  className="input-neu"
-                  placeholder="+33 6 12 34 56 78"
-                />
-              </div>
-            </>
-          )}
-
-          <div>
-            <label className="input-neu-label">Email</label>
-            <input
-              type="email"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              required
-              className="input-neu"
-              placeholder="votre@email.com"
-            />
+            ))}
           </div>
 
-          {/* Mot de passe */}
-          <div>
-            <label className="input-neu-label">Mot de passe</label>
-            <div className="relative">
-              <input
-                type={showPassword ? "text" : "password"}
-                name="password"
-                value={formData.password}
-                onChange={handleChange}
-                required
-                minLength={isLoginMode ? undefined : 8}
-                className="input-neu"
-                style={{ paddingRight: 44 }}
-                placeholder={isLoginMode ? "Mot de passe" : "Mot de passe (min. 8 caractères)"}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 transition hover:opacity-70"
-                style={{ color: "var(--color-text-muted)" }}
-              >
-                {showPassword ? (
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21" />
-                  </svg>
-                ) : (
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                  </svg>
+          {error && (
+            <div className="mb-5">
+              <Alerte
+                ton={emailNotVerified ? "info" : "erreur"}
+                action={emailNotVerified && (
+                  <button type="button" onClick={handleResendOtp} disabled={loading} className="btn btn-primary w-full">
+                    {loading ? "Envoi du code…" : "Recevoir un nouveau code"}
+                  </button>
                 )}
-              </button>
-            </div>
-            {isLoginMode && (
-              <div className="mt-2 text-right">
-                <a
-                  href="/forgot-password"
-                  className="text-sm transition hover:opacity-70"
-                  style={{ color: "var(--color-primary)" }}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    onClose();
-                    window.location.href = "/forgot-password";
-                  }}
-                >
-                  Mot de passe oublié ?
-                </a>
-              </div>
-            )}
-          </div>
-
-          {/* Confirmation mot de passe (inscription) */}
-          {!isLoginMode && (
-            <div>
-              <label className="input-neu-label">Confirmer le mot de passe</label>
-              <div className="relative">
-                <input
-                  type={showConfirmPassword ? "text" : "password"}
-                  name="confirmPassword"
-                  value={formData.confirmPassword}
-                  onChange={handleChange}
-                  required={!isLoginMode}
-                  minLength={8}
-                  className="input-neu"
-                  style={{ paddingRight: 44 }}
-                  placeholder="Confirmer le mot de passe"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 transition hover:opacity-70"
-                  style={{ color: "var(--color-text-muted)" }}
-                >
-                  {showConfirmPassword ? (
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.878 9.878L3 3m6.878 6.878L21 21" />
-                    </svg>
-                  ) : (
-                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                    </svg>
-                  )}
-                </button>
-              </div>
+              >
+                {error}
+              </Alerte>
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="btn btn-primary w-full"
-          >
-            {loading ? "Chargement..." : isLoginMode ? "Se connecter" : "S'inscrire"}
-          </button>
-        </form>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {!isLoginMode && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <Champ id="auth-prenom" label="Prénom" name="prenom" value={formData.prenom} onChange={handleChange} required autoComplete="given-name" />
+                <Champ id="auth-nom" label="Nom" name="nom" value={formData.nom} onChange={handleChange} required autoComplete="family-name" />
+              </div>
+            )}
 
-        <div
-          className="mt-6 mb-4 text-center text-sm"
-          style={{ color: "var(--color-text-muted)" }}
-        >
-          ou
-        </div>
+            <Champ
+              id="auth-email" label="Email" type="email" name="email"
+              value={formData.email} onChange={handleChange} required autoComplete="email"
+              placeholder="vous@entreprise.com" erreur={champErreurs.email}
+            />
 
-        <GoogleSignInButton />
+            {!isLoginMode && (
+              <Champ
+                id="auth-tel" label="Téléphone (facultatif)" type="tel" name="telephone"
+                value={formData.telephone} onChange={handleChange} autoComplete="tel"
+              />
+            )}
 
-        <div className="mt-6 text-center">
-          <button
-            onClick={() => {
-              setIsLoginMode(!isLoginMode);
-              setError("");
-              setEmailNotVerified(false);
-              setShowPassword(false);
-              setShowConfirmPassword(false);
-              setFormData({
-                nom: "",
-                prenom: "",
-                email: "",
-                telephone: "",
-                password: "",
-                confirmPassword: "",
-              });
-            }}
-            className="text-sm transition hover:opacity-70"
-            style={{ color: "var(--color-primary)" }}
-          >
-            {isLoginMode ? "Pas de compte ? S'inscrire" : "Déjà un compte ? Se connecter"}
-          </button>
-        </div>
+            <div>
+              <ChampMotDePasse
+                id="auth-mdp" label="Mot de passe" name="password"
+                value={formData.password} onChange={handleChange} required
+                minLength={isLoginMode ? undefined : 8}
+                autoComplete={isLoginMode ? "current-password" : "new-password"}
+                jauge={!isLoginMode} aide={isLoginMode ? undefined : AIDE_MOT_DE_PASSE}
+                erreur={champErreurs.password}
+              />
+              {isLoginMode && (
+                <div className="mt-1 text-right">
+                  <Link href="/forgot-password" onClick={onClose} className="text-[15px] font-medium text-app-accent-text hover:underline rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent">
+                    Mot de passe oublié ?
+                  </Link>
+                </div>
+              )}
+            </div>
 
-        <div className="mt-4 text-center text-sm">
-          <a
+            {!isLoginMode && (
+              <ChampMotDePasse
+                id="auth-mdp2" label="Confirmer le mot de passe" name="confirmPassword"
+                value={formData.confirmPassword} onChange={handleChange} required minLength={8}
+                autoComplete="new-password" erreur={champErreurs.confirmPassword}
+              />
+            )}
+
+            <button type="submit" disabled={loading} className="btn btn-primary w-full h-12 text-base">
+              {loading ? "Patientez…" : isLoginMode ? "Se connecter" : "Créer mon compte"}
+            </button>
+          </form>
+
+          <Separateur />
+          <GoogleSignInButton />
+
+          <Link
             href="/inscription"
-            className="transition hover:opacity-70"
-            style={{ color: "var(--color-primary)" }}
+            className="mt-6 flex items-center gap-3 rounded-lg border border-app-border px-4 py-3 hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
           >
-            Créer un compte entreprise
-          </a>
+            <Building2 className="w-5 h-5 text-app-faint shrink-0" aria-hidden="true" />
+            <span className="text-[15px] leading-snug">
+              <span className="block font-semibold">Créer un compte entreprise</span>
+              <span className="text-app-muted">Pour gérer vos chantiers et inviter vos équipes</span>
+            </span>
+          </Link>
         </div>
       </div>
     </div>

@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS Utilisateur (
   provider_id       VARCHAR(255)  DEFAULT NULL,          -- Google ID
   id_role           INT           NOT NULL DEFAULT 2,    -- 2 = Utilisateur
   statut            VARCHAR(20)   DEFAULT 'actif',       -- 'actif' ou 'bloque'
-  email_verified    TINYINT(1)    DEFAULT 0,
+  email_verifie     TINYINT(1)    DEFAULT 0,
   date_creation     TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
   derniere_connexion TIMESTAMP    NULL DEFAULT NULL,
   FOREIGN KEY (id_role) REFERENCES Role(id_role)
@@ -111,6 +111,20 @@ CREATE TABLE IF NOT EXISTS PasswordReset (
   FOREIGN KEY (id_utilisateur) REFERENCES Utilisateur(id_utilisateur) ON DELETE CASCADE,
   INDEX idx_code (code),
   INDEX idx_email (email),
+  INDEX idx_expires (expires_at)
+) ENGINE=InnoDB;
+
+-- ----------------------------------------------------------
+-- Jeton de connexion à usage unique (après vérification de l'email)
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS JetonConnexion (
+  id              INT PRIMARY KEY AUTO_INCREMENT,
+  id_utilisateur  INT           NOT NULL,
+  jeton_hash      CHAR(64)      NOT NULL,                -- sha256 du jeton
+  expires_at      DATETIME      NOT NULL,
+  created_at      TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (id_utilisateur) REFERENCES Utilisateur(id_utilisateur) ON DELETE CASCADE,
+  UNIQUE KEY uk_jeton_hash (jeton_hash),
   INDEX idx_expires (expires_at)
 ) ENGINE=InnoDB;
 

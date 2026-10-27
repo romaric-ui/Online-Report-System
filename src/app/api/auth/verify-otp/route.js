@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { checkVerificationCode } from '../../../../../lib/auth-codes.js';
+import { creerJetonConnexion } from '../../../../../lib/jeton-connexion.js';
 import { validateEmail, rateLimitCheck, getClientIp } from '../../../../../lib/security.js';
 import { SECURITY_CONFIG, SECURITY_MESSAGES } from '../../../../../lib/security-config.js';
 
@@ -28,10 +29,19 @@ export async function POST(request) {
       const check = await checkVerificationCode(conn, cleanEmail, otp);
       if (!check.ok) return check;
 
+      const [[compte]] = await conn.query(
+        'SELECT email_verifie, statut FROM Utilisateur WHERE id_utilisateur = ? FOR UPDATE',
+        [check.userId]
+      );
       await userRepo.markEmailVerified(check.userId, conn);
       await conn.query('DELETE FROM otp_verification WHERE user_id = ?', [check.userId]);
 
-      return { ok: true, userId: check.userId };
+      // Connexion automatique seulement à la première vérification d'un compte actif
+      const loginToken = Number(compte?.email_verifie) !== 1 && compte?.statut !== 'bloque'
+        ? await creerJetonConnexion(conn, check.userId)
+        : null;
+
+      return { ok: true, loginToken };
     });
 
     if (!result.ok) {
@@ -41,6 +51,7 @@ export async function POST(request) {
     return NextResponse.json({
       success: true,
       message: 'Email vérifié avec succès',
+      loginToken: result.loginToken,
     });
 
   } catch (error) {

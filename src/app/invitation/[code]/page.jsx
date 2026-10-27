@@ -1,9 +1,12 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
+import { use, useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
-import { Building2, UserCheck, Lock, Eye, EyeOff, AlertTriangle, CheckCircle } from 'lucide-react';
+import { signIn, useSession } from 'next-auth/react';
+import { UserCheck, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { homeUrlFor } from '../../../../lib/auth-redirect';
+import { AuthShell, Alerte, Champ, ChampMotDePasse, erreurMotDePasse, AIDE_MOT_DE_PASSE } from '../../components/auth/AuthKit';
 
 const ROLE_LABELS = {
   admin:              'Administrateur',
@@ -11,42 +14,40 @@ const ROLE_LABELS = {
   conducteur_travaux: 'Conducteur de travaux',
   ouvrier:            'Ouvrier',
 };
-const ROLE_CLASSES = {
-  admin:              'bg-violet-100 text-violet-700',
-  chef_chantier:      'bg-blue-100 text-blue-700',
-  conducteur_travaux: 'bg-emerald-100 text-emerald-700',
-  ouvrier:            'bg-slate-100 text-slate-600',
-};
+
+function Carte({ Icone, ton, titre, children }) {
+  return (
+    <div className="rounded-xl border border-app-border bg-app-surface p-6">
+      <Icone className={`w-8 h-8 mb-4 ${ton}`} aria-hidden="true" />
+      <h2 className="text-xl font-semibold tracking-[-0.01em]">{titre}</h2>
+      <div className="mt-2 text-[15px] text-app-muted leading-relaxed">{children}</div>
+    </div>
+  );
+}
 
 export default function InvitationPage({ params: paramsPromise }) {
-  const params = use(paramsPromise);
-  const code   = params.code;
+  const { code } = use(paramsPromise);
   const router = useRouter();
-  const { data: session, status } = useSession();
+  const { data: session, status, update } = useSession();
 
-  const [invitation, setInvitation]   = useState(null);
-  const [loadingInv, setLoadingInv]   = useState(true);
-  const [invError, setInvError]       = useState('');
+  const [invitation, setInvitation] = useState(null);
+  const [loadingInv, setLoadingInv] = useState(true);
+  const [invError, setInvError]     = useState('');
 
-  // Formulaire création de compte
-  const [nom, setNom]               = useState('');
-  const [prenom, setPrenom]         = useState('');
-  const [password, setPassword]     = useState('');
+  const [nom, setNom]                   = useState('');
+  const [prenom, setPrenom]             = useState('');
+  const [password, setPassword]         = useState('');
   const [passwordConf, setPasswordConf] = useState('');
-  const [showPwd, setShowPwd]       = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError]   = useState('');
-  const [success, setSuccess]       = useState(false);
+  const [erreurs, setErreurs]           = useState({});
+  const [submitting, setSubmitting]     = useState(false);
+  const [formError, setFormError]       = useState('');
+  const [success, setSuccess]           = useState(false);
 
-  useEffect(() => {
-    fetchInvitation();
-  }, [code]);
-
-  const fetchInvitation = async () => {
+  const fetchInvitation = useCallback(async () => {
     setLoadingInv(true);
     setInvError('');
     try {
-      const res  = await fetch(`/api/invitations/${code}`);
+      const res  = await fetch(`/api/invitations/${encodeURIComponent(code)}`);
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Invitation introuvable');
       setInvitation(json.data);
@@ -55,21 +56,29 @@ export default function InvitationPage({ params: paramsPromise }) {
     } finally {
       setLoadingInv(false);
     }
+  }, [code]);
+
+  useEffect(() => { fetchInvitation(); }, [fetchInvitation]);
+
+  const accepter = async (corps) => {
+    const res  = await fetch(`/api/invitations/${encodeURIComponent(code)}`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify(corps),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok || !json.success) throw new Error(json.error?.message || 'Une erreur est survenue.');
   };
 
   const handleAccepterConnecte = async () => {
     setSubmitting(true);
     setFormError('');
     try {
-      const res  = await fetch(`/api/invitations/${code}`, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ id_utilisateur: parseInt(session.user.id, 10) }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
+      await accepter({ compte_existant: true });
       setSuccess(true);
-      setTimeout(() => router.push('/dashboard-projet'), 2000);
+      // Relit le compte en base : la session prend la nouvelle entreprise tout de suite
+      const nouvelle = await update();
+      router.push(homeUrlFor(nouvelle?.user));
     } catch (err) {
       setFormError(err.message);
     } finally {
@@ -80,222 +89,117 @@ export default function InvitationPage({ params: paramsPromise }) {
   const handleCreerCompte = async (e) => {
     e.preventDefault();
     setFormError('');
-    if (password !== passwordConf) { setFormError('Les mots de passe ne correspondent pas'); return; }
-    if (password.length < 8) { setFormError('Le mot de passe doit contenir au moins 8 caractères'); return; }
+    const err = {};
+    if (!prenom.trim()) err.prenom = 'Indiquez votre prénom.';
+    if (!nom.trim()) err.nom = 'Indiquez votre nom.';
+    const erreurMdp = erreurMotDePasse(password);
+    if (erreurMdp) err.password = erreurMdp;
+    else if (password !== passwordConf) err.passwordConf = 'Les deux mots de passe ne correspondent pas.';
+    setErreurs(err);
+    if (Object.keys(err).length) return;
 
     setSubmitting(true);
     try {
-      const res  = await fetch(`/api/invitations/${code}`, {
-        method:  'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({
-          nom,
-          prenom,
-          email:        invitation.email,
-          mot_de_passe: password,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
+      await accepter({ nom, prenom, email: invitation.email, mot_de_passe: password });
       setSuccess(true);
-      setTimeout(() => router.push('/'), 2500);
+      const result = await signIn('credentials', { email: invitation.email, password, redirect: false });
+      if (result?.ok) {
+        const s = await fetch('/api/auth/session').then(r => r.json());
+        router.push(homeUrlFor(s?.user));
+      } else {
+        router.push('/?login=true');
+      }
     } catch (err) {
       setFormError(err.message);
+      setSuccess(false);
     } finally {
       setSubmitting(false);
     }
   };
 
-  // ── États de chargement ──
   if (loadingInv) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <div className="text-slate-400 text-sm">Vérification de l&apos;invitation…</div>
-      </div>
+      <AuthShell surtitre="Invitation" titre="Vérification de l'invitation…">
+        <div className="h-24 rounded-xl border border-app-border bg-app-subtle animate-pulse" />
+      </AuthShell>
     );
   }
 
   if (invError) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
-        <div className="bg-white rounded-[2rem] shadow-xl border border-slate-200 p-10 max-w-md w-full text-center">
-          <div className="rounded-full bg-red-100 p-4 w-16 h-16 mx-auto mb-4 flex items-center justify-center">
-            <AlertTriangle className="w-8 h-8 text-red-500" />
-          </div>
-          <h1 className="text-xl font-bold text-slate-900 mb-2">Invitation invalide</h1>
-          <p className="text-slate-500 text-sm mb-6">{invError}</p>
-          <button
-            type="button"
-            onClick={() => router.push('/')}
-            className="inline-flex items-center gap-2 rounded-3xl bg-indigo-600 px-6 py-3 text-white text-sm font-semibold hover:bg-indigo-700 transition"
-          >
-            Retour à l&apos;accueil
-          </button>
-        </div>
-      </div>
+      <AuthShell surtitre="Invitation" titre="Invitation invalide">
+        <Carte Icone={AlertTriangle} ton="text-app-danger" titre="Ce lien ne fonctionne plus">
+          {invError}. Demandez à la personne qui vous a invité de vous envoyer une nouvelle invitation.
+        </Carte>
+        <Link href="/" className="btn btn-soft w-full h-12 text-base mt-6">Retour à l’accueil</Link>
+      </AuthShell>
     );
   }
 
-  if (success) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4">
-        <div className="bg-white rounded-[2rem] shadow-xl border border-slate-200 p-10 max-w-md w-full text-center">
-          <div className="rounded-full bg-emerald-100 p-4 w-16 h-16 mx-auto mb-4 flex items-center justify-center">
-            <CheckCircle className="w-8 h-8 text-emerald-500" />
-          </div>
-          <h1 className="text-xl font-bold text-slate-900 mb-2">Bienvenue !</h1>
-          <p className="text-slate-500 text-sm">
-            Vous avez rejoint <strong>{invitation.entreprise_nom}</strong>. Redirection en cours…
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const roleLabel = ROLE_LABELS[invitation.role_nom] || invitation.role_nom;
+  const emailSession = session?.user?.email?.toLowerCase();
+  const bonCompte = emailSession && emailSession === invitation.email.toLowerCase();
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4 py-12">
-      <div className="bg-white rounded-[2rem] shadow-xl border border-slate-200 p-8 max-w-md w-full">
+    <AuthShell
+      surtitre="Invitation"
+      titre={<>Rejoignez <span className="text-app-accent-text">{invitation.entreprise_nom}</span></>}
+      intro={<>Vous êtes invité comme <strong className="font-semibold text-app-text">{roleLabel}</strong>, à l’adresse <strong className="font-semibold text-app-text break-all">{invitation.email}</strong>.</>}
+    >
+      {success ? (
+        <Carte Icone={CheckCircle2} ton="text-app-success" titre="Bienvenue dans l'équipe">
+          Vous avez rejoint {invitation.entreprise_nom}. Ouverture de votre espace…
+        </Carte>
+      ) : (
+        <div className="space-y-6">
+          <Alerte>{formError}</Alerte>
 
-        {/* En-tête */}
-        <div className="text-center mb-8">
-          <div className="rounded-2xl bg-indigo-600 p-4 w-16 h-16 mx-auto mb-4 flex items-center justify-center shadow-lg shadow-indigo-200">
-            <Building2 className="w-8 h-8 text-white" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900 mb-1">Invitation</h1>
-          <p className="text-slate-500 text-sm">
-            Vous avez été invité à rejoindre
-          </p>
-          <p className="text-lg font-semibold text-indigo-600 mt-1">{invitation.entreprise_nom}</p>
-          <div className="mt-3">
-            <span className={`inline-block rounded-full px-4 py-1.5 text-sm font-semibold ${ROLE_CLASSES[invitation.role_nom] || 'bg-slate-100 text-slate-700'}`}>
-              {ROLE_LABELS[invitation.role_nom] || invitation.role_nom}
-            </span>
-          </div>
-          <p className="text-xs text-slate-400 mt-3">Pour : <strong>{invitation.email}</strong></p>
-        </div>
+          {status === 'loading' && <div className="h-24 rounded-xl border border-app-border bg-app-subtle animate-pulse" />}
 
-        {formError && (
-          <div className="bg-red-50 border border-red-200 rounded-2xl p-3 text-red-700 text-sm mb-5 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            {formError}
-          </div>
-        )}
-
-        {/* ── Cas 1 : utilisateur connecté ── */}
-        {status === 'authenticated' && (
-          <div className="text-center">
-            <p className="text-sm text-slate-600 mb-1">Connecté en tant que</p>
-            <p className="font-semibold text-slate-900 mb-5">{session.user.email}</p>
-            <button
-              type="button"
-              onClick={handleAccepterConnecte}
-              disabled={submitting}
-              className="w-full py-3 rounded-3xl bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition shadow-lg shadow-indigo-200 disabled:opacity-60 flex items-center justify-center gap-2"
-            >
-              <UserCheck className="w-4 h-4" />
-              {submitting ? 'Acceptation…' : 'Accepter l\'invitation'}
-            </button>
-          </div>
-        )}
-
-        {/* ── Cas 2 : non connecté — créer un compte ── */}
-        {status !== 'authenticated' && status !== 'loading' && (
-          <form onSubmit={handleCreerCompte} className="space-y-4">
-            <p className="text-sm text-slate-600 text-center mb-4">
-              Créez votre compte pour rejoindre l&apos;équipe.
-            </p>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1.5">Prénom</label>
-                <input
-                  type="text"
-                  value={prenom}
-                  onChange={e => setPrenom(e.target.value)}
-                  required
-                  placeholder="Jean"
-                  className="w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-300 transition"
-                />
+          {status === 'authenticated' && (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-app-border bg-app-subtle px-5 py-4">
+                <p className="font-data text-xs uppercase tracking-[0.12em] text-app-faint">Connecté en tant que</p>
+                <p className="mt-1 text-[17px] font-semibold break-all">{session.user.email}</p>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1.5">Nom</label>
-                <input
-                  type="text"
-                  value={nom}
-                  onChange={e => setNom(e.target.value)}
-                  required
-                  placeholder="Dupont"
-                  className="w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-300 transition"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">Email</label>
-              <input
-                type="email"
-                value={invitation.email}
-                readOnly
-                className="w-full rounded-2xl border border-slate-100 bg-slate-50 px-4 py-2.5 text-sm text-slate-500 cursor-not-allowed"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">Mot de passe</label>
-              <div className="relative">
-                <input
-                  type={showPwd ? 'text' : 'password'}
-                  value={password}
-                  onChange={e => setPassword(e.target.value)}
-                  required
-                  placeholder="8 caractères minimum"
-                  className="w-full rounded-2xl border border-slate-200 px-4 py-2.5 pr-10 text-sm outline-none focus:ring-2 focus:ring-indigo-300 transition"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPwd(v => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {bonCompte ? (
+                <button type="button" onClick={handleAccepterConnecte} disabled={submitting} className="btn btn-primary w-full h-12 text-base">
+                  <UserCheck className="w-5 h-5" aria-hidden="true" />
+                  {submitting ? 'Acceptation…' : "Accepter l'invitation"}
                 </button>
+              ) : (
+                <Alerte ton="info">
+                  Cette invitation est destinée à {invitation.email}. Déconnectez-vous puis rouvrez ce lien avec le bon compte.
+                </Alerte>
+              )}
+            </div>
+          )}
+
+          {status === 'unauthenticated' && (
+            <form onSubmit={handleCreerCompte} className="space-y-5" noValidate>
+              <p className="text-[15px] text-app-muted">Créez votre compte pour rejoindre l’équipe.</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                <Champ id="inv-prenom" label="Prénom" value={prenom} onChange={e => setPrenom(e.target.value)}
+                  required autoComplete="given-name" erreur={erreurs.prenom} />
+                <Champ id="inv-nom" label="Nom" value={nom} onChange={e => setNom(e.target.value)}
+                  required autoComplete="family-name" erreur={erreurs.nom} />
               </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5">Confirmer le mot de passe</label>
-              <input
-                type={showPwd ? 'text' : 'password'}
-                value={passwordConf}
-                onChange={e => setPasswordConf(e.target.value)}
-                required
-                placeholder="Répétez le mot de passe"
-                className="w-full rounded-2xl border border-slate-200 px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-300 transition"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full py-3 rounded-3xl bg-indigo-600 text-white font-semibold hover:bg-indigo-700 transition shadow-lg shadow-indigo-200 disabled:opacity-60 flex items-center justify-center gap-2"
-            >
-              <Lock className="w-4 h-4" />
-              {submitting ? 'Création du compte…' : 'Créer mon compte et rejoindre'}
-            </button>
-
-            <p className="text-center text-xs text-slate-400">
-              Vous avez déjà un compte ?{' '}
-              <button type="button" onClick={() => router.push('/')} className="text-indigo-600 underline">
-                Connectez-vous
-              </button>{' '}
-              puis revenez sur ce lien.
-            </p>
-          </form>
-        )}
-
-        {status === 'loading' && (
-          <div className="text-center text-slate-400 text-sm py-4">Chargement…</div>
-        )}
-      </div>
-    </div>
+              <Champ id="inv-email" label="Email" type="email" value={invitation.email} readOnly
+                className="[&_input]:bg-app-subtle [&_input]:text-app-muted" aide="L'adresse de l'invitation ne peut pas être modifiée." />
+              <ChampMotDePasse id="inv-mdp" label="Mot de passe" value={password} onChange={e => setPassword(e.target.value)}
+                required autoComplete="new-password" jauge aide={AIDE_MOT_DE_PASSE} erreur={erreurs.password} />
+              <ChampMotDePasse id="inv-mdp2" label="Confirmer le mot de passe" value={passwordConf} onChange={e => setPasswordConf(e.target.value)}
+                required autoComplete="new-password" erreur={erreurs.passwordConf} />
+              <button type="submit" disabled={submitting} className="btn btn-primary w-full h-12 text-base">
+                {submitting ? 'Création du compte…' : 'Créer mon compte et rejoindre'}
+              </button>
+              <p className="text-[15px] text-app-muted">
+                Vous avez déjà un compte ? <Link href="/?login=true" className="font-semibold text-app-accent-text hover:underline">Connectez-vous</Link>, puis rouvrez ce lien.
+              </p>
+            </form>
+          )}
+        </div>
+      )}
+    </AuthShell>
   );
 }

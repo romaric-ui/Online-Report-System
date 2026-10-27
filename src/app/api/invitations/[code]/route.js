@@ -1,7 +1,10 @@
 import { invitationRepo } from '../../../../../lib/repositories/invitation.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
-import { ValidationError, NotFoundError } from '../../../../../lib/errors/index.js';
+import { ValidationError, NotFoundError, AuthenticationError } from '../../../../../lib/errors/index.js';
 import { connectDB } from '../../../../../lib/database.js';
+import { validatePassword } from '../../../../../lib/security.js';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '../../auth/[...nextauth]/options';
 import bcrypt from 'bcryptjs';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -56,9 +59,11 @@ async function handlePOST(request, { params }) {
   const body = await request.json();
   const db   = await connectDB();
 
-  if (body.id_utilisateur) {
-    // ── Cas 1 : utilisateur existant ──
-    const userId = parseInt(body.id_utilisateur, 10);
+  if (body.compte_existant) {
+    // ── Cas 1 : utilisateur connecté. Le compte vient de la session, jamais du client ──
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.id) throw new AuthenticationError("Connectez-vous pour accepter l'invitation");
+    const userId = parseInt(session.user.id, 10);
     const [userRows] = await db.query(
       'SELECT id_utilisateur, email FROM Utilisateur WHERE id_utilisateur = ? LIMIT 1',
       [userId]
@@ -82,9 +87,8 @@ async function handlePOST(request, { params }) {
     if (email !== invitation.email.toLowerCase()) {
       throw new ValidationError('Cet email ne correspond pas à l\'invitation');
     }
-    if (mot_de_passe.length < 8) {
-      throw new ValidationError('Le mot de passe doit contenir au moins 8 caractères');
-    }
+    const passwordValidation = validatePassword(mot_de_passe);
+    if (!passwordValidation.isValid) throw new ValidationError(passwordValidation.error);
 
     // Vérifier que l'email n'existe pas déjà
     const [existingRows] = await db.query(
@@ -95,10 +99,11 @@ async function handlePOST(request, { params }) {
       throw new ValidationError('Un compte existe déjà avec cet email. Connectez-vous et acceptez l\'invitation.');
     }
 
-    const hash = await bcrypt.hash(mot_de_passe, 12);
+    // Le lien d'invitation est arrivé à cette adresse : l'email est considéré comme vérifié
+    const hash = await bcrypt.hash(passwordValidation.value, 12);
     await db.query(
-      `INSERT INTO Utilisateur (nom, prenom, email, mot_de_passe, id_entreprise, id_role_entreprise, id_role)
-       VALUES (?, ?, ?, ?, ?, ?, 2)`,
+      `INSERT INTO Utilisateur (nom, prenom, email, mot_de_passe, id_entreprise, id_role_entreprise, id_role, email_verifie)
+       VALUES (?, ?, ?, ?, ?, ?, 2, 1)`,
       [nom.trim(), prenom.trim(), email, hash, invitation.id_entreprise, invitation.role_attribue]
     );
   }

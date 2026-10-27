@@ -1,15 +1,22 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { PAYS_LIST } from "../../../lib/countries";
+import { AuthShell, Alerte, Champ, ChampMotDePasse, Etapes, erreurMotDePasse, AIDE_MOT_DE_PASSE } from "../components/auth/AuthKit";
+
+const VALIDE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function InscriptionPage() {
   const router = useRouter();
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [otpFailedContext, setOtpFailedContext] = useState(null); // ✅ NEW : pour fallback UX
+  const [erreurs, setErreurs] = useState({});
+  // Compte créé mais code non envoyé : on propose de réessayer
+  const [emailEnAttente, setEmailEnAttente] = useState(null);
   const [formData, setFormData] = useState({
     entrepriseNom: "",
     entreprisePays: "",
@@ -25,69 +32,56 @@ export default function InscriptionPage() {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    if (erreurs[name]) setErreurs((prev) => ({ ...prev, [name]: undefined }));
   };
 
-  const validateStepOne = () => {
-    if (!formData.entrepriseNom.trim()) {
-      setError("Le nom de l'entreprise est requis.");
-      return false;
+  const validerEtape1 = () => {
+    const e = {};
+    if (!formData.entrepriseNom.trim()) e.entrepriseNom = "Indiquez le nom de l'entreprise.";
+    if (formData.entrepriseEmailContact && !VALIDE_EMAIL.test(formData.entrepriseEmailContact)) {
+      e.entrepriseEmailContact = "Adresse email invalide.";
     }
-    return true;
+    setErreurs(e);
+    return !Object.keys(e).length;
   };
 
-  const validateStepTwo = () => {
-    if (!formData.adminNom.trim()) {
-      setError("Le nom de l'administrateur est requis.");
-      return false;
+  const validerEtape2 = () => {
+    const e = {};
+    if (!formData.adminPrenom.trim()) e.adminPrenom = "Indiquez votre prénom.";
+    if (!formData.adminNom.trim()) e.adminNom = "Indiquez votre nom.";
+    if (!VALIDE_EMAIL.test(formData.adminEmail.trim())) e.adminEmail = "Adresse email invalide.";
+    const erreurMdp = erreurMotDePasse(formData.adminPassword);
+    if (erreurMdp) e.adminPassword = erreurMdp;
+    else if (formData.adminPassword !== formData.adminPasswordConfirm) {
+      e.adminPasswordConfirm = "Les deux mots de passe ne correspondent pas.";
     }
-    if (!formData.adminPrenom.trim()) {
-      setError("Le prénom de l'administrateur est requis.");
-      return false;
-    }
-    if (!formData.adminEmail.trim()) {
-      setError("L'email de l'administrateur est requis.");
-      return false;
-    }
-    if (!formData.adminPassword) {
-      setError("Le mot de passe est requis.");
-      return false;
-    }
-    if (formData.adminPassword.length < 8) {
-      setError("Le mot de passe doit contenir au moins 8 caractères.");
-      return false;
-    }
-    if (formData.adminPassword !== formData.adminPasswordConfirm) {
-      setError("Les mots de passe ne correspondent pas.");
-      return false;
-    }
-    return true;
+    setErreurs(e);
+    return !Object.keys(e).length;
   };
 
-  const handleNext = () => {
+  const suivant = (e) => {
+    e.preventDefault();
     setError("");
-    if (validateStepOne()) setStep(2);
-  };
-  const handleBack = () => {
-    setError("");
-    setStep(1);
+    if (validerEtape1()) setStep(2);
   };
 
-  /**
-   * ✅ FIX SÉCURITÉ : transition vers /verify-otp via sessionStorage
-   * - Le mot de passe n'apparaît PLUS dans l'URL (historique, logs, Referer)
-   * - sessionStorage est consommé immédiatement par verify-otp/page.jsx
-   * - Effacé automatiquement à la fermeture de l'onglet
-   */
-  const goToVerifyOtp = (email, userId, password) => {
-    sessionStorage.setItem('otp_pwd', password);
+  // Le serveur retrouve le compte par son email : aucun identifiant n'est envoyé
+  const envoyerCode = async (email) => {
+    const res = await fetch("/api/auth/send-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    if (!res.ok) return false;
     router.push(`/verify-otp?email=${encodeURIComponent(email)}`);
+    return true;
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
-    setOtpFailedContext(null);
-    if (!validateStepTwo()) return;
+    setEmailEnAttente(null);
+    if (!validerEtape2()) return;
     setLoading(true);
 
     try {
@@ -109,333 +103,125 @@ export default function InscriptionPage() {
           },
         }),
       });
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        setError(
-          data.error?.message ||
-            "Une erreur est survenue lors de l'inscription.",
-        );
+        setError(data.error?.message || "Une erreur est survenue lors de l'inscription.");
         return;
       }
 
-      const userId = data.data?.admin?.id_utilisateur;
-      const email = formData.adminEmail;
-
-      const otpRes = await fetch("/api/auth/send-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, userId }),
-      });
-
-      if (!otpRes.ok) {
-        // ✅ NEW : on stocke le contexte pour permettre une retry / navigation manuelle
-        setOtpFailedContext({ email, userId, password: formData.adminPassword });
-        setError(
-          "Compte créé mais erreur lors de l'envoi du code. Vous pouvez réessayer ou aller saisir le code manuellement.",
-        );
-        return;
+      const email = formData.adminEmail.trim();
+      if (!(await envoyerCode(email))) {
+        setEmailEnAttente(email);
+        setError("Votre compte est créé, mais le code de vérification n'a pas pu être envoyé.");
       }
-
-      // ✅ FIX : plus de pwd dans l'URL
-      goToVerifyOtp(email, userId, formData.adminPassword);
     } catch {
-      setError("Erreur réseau, veuillez réessayer.");
+      setError("Erreur réseau, réessayez.");
     } finally {
       setLoading(false);
     }
   };
 
-  /**
-   * ✅ NEW : retry envoi OTP après échec
-   */
-  const handleRetryOtp = async () => {
-    if (!otpFailedContext) return;
-    setError("");
+  const reessayerCode = async () => {
     setLoading(true);
+    setError("");
     try {
-      const otpRes = await fetch("/api/auth/send-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: otpFailedContext.email,
-          userId: otpFailedContext.userId,
-        }),
-      });
-      if (!otpRes.ok) {
-        setError("Échec à nouveau. Réessaie dans quelques instants.");
-        return;
+      if (!(await envoyerCode(emailEnAttente))) {
+        setError("L'envoi a encore échoué. Réessayez dans quelques instants.");
       }
-      goToVerifyOtp(
-        otpFailedContext.email,
-        otpFailedContext.userId,
-        otpFailedContext.password,
-      );
     } catch {
-      setError("Erreur réseau, veuillez réessayer.");
+      setError("Erreur réseau, réessayez.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div
-      className="min-h-screen flex items-center justify-center py-12 px-4"
-      style={{ background: "var(--bg-base)" }}
+    <AuthShell
+      surtitre={`Création d'entreprise · ${String(step).padStart(2, "0")} / 02`}
+      titre={step === 1 ? "Votre entreprise" : "Votre compte administrateur"}
+      intro={step === 1
+        ? "Ces informations apparaîtront sur vos rapports et vos invitations."
+        : "Ce compte gère l'entreprise : chantiers, équipes et invitations."}
+      pied={<>Déjà inscrit ? <Link href="/?login=true" className="font-semibold text-app-accent-text hover:underline">Se connecter</Link></>}
     >
-      <div
-        className="w-full max-w-3xl rounded-3xl overflow-hidden"
-        style={{ boxShadow: "var(--shadow-neu-raised)" }}
-      >
-        <div className="md:flex">
-          {/* Left panel */}
-          <div className="relative w-full md:w-1/2 p-10 text-white bg-nuit overflow-hidden">
-            {/* Photo d'ambiance assombrie pour la lisibilité du texte */}
-            <img
-              src={encodeURI("/images/Capture d'écran 2026-10-24 164818.png")}
-              alt=""
-              aria-hidden="true"
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-            <div
-              aria-hidden="true"
-              className="absolute inset-0 bg-[linear-gradient(180deg,rgba(11,15,19,.85)_0%,rgba(11,15,19,.55)_55%,rgba(11,15,19,.8)_100%)]"
-            />
-            <div className="relative">
-            <div className="mb-8">
-              <h1 className="text-3xl font-bold mb-3">
-                Créer un compte entreprise
-              </h1>
-              <p
-                className="text-sm leading-6"
-                style={{ color: "rgba(255,255,255,0.8)" }}
-              >
-                Inscrivez votre entreprise et créez un compte administrateur
-                pour gérer vos chantiers, rapports et équipes.
-              </p>
-            </div>
-            <div className="space-y-4">
-              <div
-                className="rounded-2xl p-4"
-                style={{ background: "rgba(255,255,255,0.12)" }}
-              >
-                <p
-                  className="text-sm uppercase tracking-[0.3em]"
-                  style={{ color: "rgba(255,255,255,0.7)" }}
-                >
-                  Étape {step} sur 2
-                </p>
-                <h2 className="mt-2 text-xl font-semibold">
-                  {step === 1
-                    ? "Informations entreprise"
-                    : "Compte administrateur"}
-                </h2>
-              </div>
-              <div
-                className="rounded-2xl p-4"
-                style={{ background: "rgba(255,255,255,0.12)" }}
-              >
-                <p
-                  className="text-sm"
-                  style={{ color: "rgba(255,255,255,0.8)" }}
-                >
-                  Suivez les étapes pour créer votre entreprise et son
-                  administrateur.
-                </p>
-              </div>
-            </div>
-            </div>
-          </div>
-
-          {/* Right form */}
-          <div
-            className="w-full md:w-1/2 p-8 sm:p-10"
-            style={{ background: "var(--bg-surface)" }}
-          >
-            <form onSubmit={handleSubmit} className="space-y-5">
-              {error && (
-                <div
-                  className="rounded-xl p-4 text-sm font-medium"
-                  style={{
-                    background: "rgba(239,68,68,0.1)",
-                    color: "var(--color-danger)",
-                    border: "1px solid rgba(239,68,68,0.2)",
-                  }}
-                >
-                  {error}
-                  {otpFailedContext && (
-                    <button
-                      type="button"
-                      onClick={handleRetryOtp}
-                      disabled={loading}
-                      className="mt-3 btn btn-soft w-full"
-                    >
-                      {loading ? "Envoi..." : "Renvoyer le code de vérification"}
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {step === 1 ? (
-                <>
-                  <div>
-                    <label className="input-neu-label">
-                      Nom de l'entreprise{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      name="entrepriseNom"
-                      value={formData.entrepriseNom}
-                      onChange={handleChange}
-                      required
-                      className="input-neu"
-                      placeholder="Nom de l'entreprise"
-                    />
-                  </div>
-                  <div>
-                    <label className="input-neu-label">Pays</label>
-                    <select
-                      name="entreprisePays"
-                      value={formData.entreprisePays}
-                      onChange={handleChange}
-                      className="select-neu"
-                    >
-                      <option value="">-- Sélectionner un pays --</option>
-                      {PAYS_LIST.map(({ code, nom }) => (
-                        <option key={code} value={nom}>
-                          {nom}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="input-neu-label">Téléphone</label>
-                    <input
-                      type="tel"
-                      name="entrepriseTelephone"
-                      value={formData.entrepriseTelephone}
-                      onChange={handleChange}
-                      className="input-neu"
-                      placeholder="+229 90 00 00 00"
-                    />
-                  </div>
-                  <div>
-                    <label className="input-neu-label">Email de contact</label>
-                    <input
-                      type="email"
-                      name="entrepriseEmailContact"
-                      value={formData.entrepriseEmailContact}
-                      onChange={handleChange}
-                      className="input-neu"
-                      placeholder="contact@entreprise.com"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleNext}
-                    className="btn btn-primary w-full"
-                  >
-                    Suivant →
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div>
-                    <label className="input-neu-label">
-                      Nom{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      name="adminNom"
-                      value={formData.adminNom}
-                      onChange={handleChange}
-                      required
-                      className="input-neu"
-                      placeholder="Nom"
-                    />
-                  </div>
-                  <div>
-                    <label className="input-neu-label">
-                      Prénom{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      name="adminPrenom"
-                      value={formData.adminPrenom}
-                      onChange={handleChange}
-                      required
-                      className="input-neu"
-                      placeholder="Prénom"
-                    />
-                  </div>
-                  <div>
-                    <label className="input-neu-label">
-                      Email{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      type="email"
-                      name="adminEmail"
-                      value={formData.adminEmail}
-                      onChange={handleChange}
-                      required
-                      className="input-neu"
-                      placeholder="admin@entreprise.com"
-                    />
-                  </div>
-                  <div>
-                    <label className="input-neu-label">
-                      Mot de passe{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      type="password"
-                      name="adminPassword"
-                      value={formData.adminPassword}
-                      onChange={handleChange}
-                      required
-                      minLength={8}
-                      className="input-neu"
-                      placeholder="Minimum 8 caractères"
-                    />
-                  </div>
-                  <div>
-                    <label className="input-neu-label">
-                      Confirmer le mot de passe{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      type="password"
-                      name="adminPasswordConfirm"
-                      value={formData.adminPasswordConfirm}
-                      onChange={handleChange}
-                      required
-                      minLength={8}
-                      className="input-neu"
-                      placeholder="Confirmer le mot de passe"
-                    />
-                  </div>
-                  <div className="flex gap-3 pt-2">
-                    <button
-                      type="button"
-                      onClick={handleBack}
-                      className="btn btn-soft flex-1"
-                    >
-                      ← Précédent
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={loading}
-                      className="btn btn-primary flex-1"
-                    >
-                      {loading ? "Création..." : "Créer mon compte"}
-                    </button>
-                  </div>
-                </>
-              )}
-            </form>
-          </div>
-        </div>
+      <div className="mb-8">
+        <Etapes etapes={["Entreprise", "Administrateur"]} active={step} />
       </div>
-    </div>
+
+      {error && (
+        <div className="mb-6">
+          <Alerte
+            action={emailEnAttente && (
+              <div className="flex flex-wrap gap-3">
+                <button type="button" onClick={reessayerCode} disabled={loading} className="btn btn-primary">
+                  {loading ? "Envoi…" : "Renvoyer le code"}
+                </button>
+                <Link href={`/verify-otp?email=${encodeURIComponent(emailEnAttente)}`} className="btn btn-soft">
+                  J’ai déjà un code
+                </Link>
+              </div>
+            )}
+          >
+            {error}
+          </Alerte>
+        </div>
+      )}
+
+      {step === 1 ? (
+        <form onSubmit={suivant} className="space-y-5" noValidate>
+          <Champ id="ins-nom-ent" label="Nom de l'entreprise" name="entrepriseNom" value={formData.entrepriseNom}
+            onChange={handleChange} required autoComplete="organization" placeholder="Ex. : BTP Construction" erreur={erreurs.entrepriseNom} />
+
+          <div>
+            <label htmlFor="ins-pays" className="block text-[15px] font-semibold text-app-text mb-2">Pays</label>
+            <select id="ins-pays" name="entreprisePays" value={formData.entreprisePays} onChange={handleChange} className="select-neu h-12">
+              <option value="">Sélectionner un pays</option>
+              {PAYS_LIST.map(({ code, nom }) => <option key={code} value={nom}>{nom}</option>)}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <Champ id="ins-tel-ent" label="Téléphone (facultatif)" type="tel" name="entrepriseTelephone"
+              value={formData.entrepriseTelephone} onChange={handleChange} autoComplete="tel" />
+            <Champ id="ins-mail-ent" label="Email de contact (facultatif)" type="email" name="entrepriseEmailContact"
+              value={formData.entrepriseEmailContact} onChange={handleChange} erreur={erreurs.entrepriseEmailContact} />
+          </div>
+
+          <button type="submit" className="btn btn-primary w-full h-12 text-base">
+            Continuer <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </form>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            <Champ id="ins-prenom" label="Prénom" name="adminPrenom" value={formData.adminPrenom}
+              onChange={handleChange} required autoComplete="given-name" erreur={erreurs.adminPrenom} autoFocus />
+            <Champ id="ins-nom" label="Nom" name="adminNom" value={formData.adminNom}
+              onChange={handleChange} required autoComplete="family-name" erreur={erreurs.adminNom} />
+          </div>
+
+          <Champ id="ins-email" label="Email professionnel" type="email" name="adminEmail" value={formData.adminEmail}
+            onChange={handleChange} required autoComplete="email" placeholder="vous@entreprise.com"
+            aide="Un code de vérification vous sera envoyé à cette adresse." erreur={erreurs.adminEmail} />
+
+          <ChampMotDePasse id="ins-mdp" label="Mot de passe" name="adminPassword" value={formData.adminPassword}
+            onChange={handleChange} required autoComplete="new-password" jauge aide={AIDE_MOT_DE_PASSE}
+            erreur={erreurs.adminPassword} />
+
+          <ChampMotDePasse id="ins-mdp2" label="Confirmer le mot de passe" name="adminPasswordConfirm"
+            value={formData.adminPasswordConfirm} onChange={handleChange} required autoComplete="new-password"
+            erreur={erreurs.adminPasswordConfirm} />
+
+          <div className="flex flex-col-reverse sm:flex-row gap-3 pt-1">
+            <button type="button" onClick={() => { setError(""); setErreurs({}); setStep(1); }} className="btn btn-soft h-12 text-base sm:w-auto">
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Retour
+            </button>
+            <button type="submit" disabled={loading} className="btn btn-primary h-12 text-base flex-1">
+              {loading ? "Création du compte…" : "Créer mon entreprise"}
+            </button>
+          </div>
+        </form>
+      )}
+    </AuthShell>
   );
 }
