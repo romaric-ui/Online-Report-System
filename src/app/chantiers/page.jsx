@@ -1,60 +1,31 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
-import { Search, Plus, MapPin, CalendarDays, Users, ClipboardList } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Search, Plus, MapPin, CalendarDays, ClipboardList, User } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
+import StatutBadge from '../components/StatutBadge';
+import { Alerte, Chargement, EnTetePage, EtatVide, Progression } from '../components/app/AppKit';
 
-const STATUS_LABELS = {
-  planifie: 'Planifié',
-  en_cours: 'En cours',
-  en_pause: 'En pause',
-  termine: 'Terminé',
-  annule: 'Annulé',
-};
+const STATUTS_FILTRE = [
+  ['', 'Tous les statuts'],
+  ['planifie', 'Planifié'],
+  ['en_cours', 'En cours'],
+  ['en_pause', 'En pause'],
+  ['termine', 'Terminé'],
+  ['annule', 'Annulé'],
+];
 
-const STATUS_CLASSES = {
-  planifie: 'bg-blue-100 text-blue-700 border-blue-200',
-  en_cours: 'bg-emerald-100 text-emerald-700 border-emerald-200',
-  en_pause: 'bg-yellow-100 text-yellow-700 border-yellow-200',
-  termine: 'bg-slate-100 text-slate-700 border-slate-200',
-  annule: 'bg-red-100 text-red-700 border-red-200',
-};
-
-function getProgressColor(value) {
-  if (value >= 75) return 'bg-emerald-500';
-  if (value >= 40) return 'bg-blue-500';
-  if (value >= 15) return 'bg-yellow-500';
-  return 'bg-red-500';
-}
+const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Date non définie');
 
 export default function ChantiersPage() {
-  const router = useRouter();
-  const { data: session, status } = useSession();
   const [chantiers, setChantiers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statut, setStatut] = useState('');
 
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (status === 'unauthenticated') {
-      router.push('/');
-      return;
-    }
-    fetchChantiers();
-  }, [status]);
-
-  useEffect(() => {
-    if (status === 'authenticated') {
-      const delay = setTimeout(fetchChantiers, 250);
-      return () => clearTimeout(delay);
-    }
-  }, [search, statut]);
-
-  const fetchChantiers = async () => {
+  const fetchChantiers = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -62,9 +33,7 @@ export default function ChantiersPage() {
       if (search) params.set('search', search);
       if (statut) params.set('statut', statut);
       const response = await fetch(`/api/chantiers?${params.toString()}`);
-      if (!response.ok) {
-        throw new Error('Impossible de charger les chantiers');
-      }
+      if (!response.ok) throw new Error('Impossible de charger les chantiers');
       const json = await response.json();
       setChantiers(json.data || []);
     } catch (err) {
@@ -72,126 +41,93 @@ export default function ChantiersPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [search, statut]);
 
-  const handleCardClick = (id) => {
-    router.push(`/chantiers/${id}`);
-  };
+  // Petit délai pour ne pas interroger l'API à chaque frappe
+  useEffect(() => {
+    const delay = setTimeout(fetchChantiers, 250);
+    return () => clearTimeout(delay);
+  }, [fetchChantiers]);
+
+  const filtre = search || statut;
 
   return (
     <AppLayout>
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-8">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-8">
-          <div>
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900">Mes Chantiers</h1>
-            <p className="mt-2 text-sm text-slate-600">Suivez vos chantiers en cours et accédez rapidement aux détails.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => router.push('/chantiers/nouveau')}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-white font-semibold shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition text-sm"
-          >
-            <Plus className="w-4 h-4" />
-            Nouveau chantier
-          </button>
+      <EnTetePage
+        niveau="h1"
+        titre="Chantiers"
+        description="Suivez l’avancement de vos chantiers et ouvrez leur fiche en un clic."
+        actions={<Link href="/chantiers/nouveau" className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</Link>}
+      />
+
+      <div className="flex flex-col sm:flex-row gap-3 mb-6">
+        <div className="relative flex-1">
+          <label htmlFor="ch-search" className="sr-only">Rechercher un chantier</label>
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-app-faint" aria-hidden="true" />
+          <input
+            id="ch-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Nom, référence ou client"
+            className="input-neu pl-10"
+          />
         </div>
-
-        <div className="grid gap-3 sm:gap-4 sm:grid-cols-[1.5fr_0.5fr] mb-6 sm:mb-8">
-          <div className="rounded-3xl bg-white p-5 shadow-sm border border-slate-200 flex items-center gap-3">
-            <Search className="w-5 h-5 text-slate-400" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rechercher par nom, référence ou client"
-              className="w-full border-0 outline-none text-slate-900 placeholder:text-slate-400"
-            />
-          </div>
-          <div className="rounded-3xl bg-white p-5 shadow-sm border border-slate-200">
-            <label className="text-sm font-medium text-slate-700">Statut</label>
-            <select
-              value={statut}
-              onChange={(e) => setStatut(e.target.value)}
-              className="mt-3 w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none"
-            >
-              <option value="">Tous</option>
-              <option value="planifie">Planifié</option>
-              <option value="en_cours">En cours</option>
-              <option value="en_pause">En pause</option>
-              <option value="termine">Terminé</option>
-              <option value="annule">Annulé</option>
-            </select>
-          </div>
+        <div className="sm:w-56">
+          <label htmlFor="ch-statut" className="sr-only">Filtrer par statut</label>
+          <select id="ch-statut" value={statut} onChange={(e) => setStatut(e.target.value)} className="select-neu">
+            {STATUTS_FILTRE.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
         </div>
-
-        {error ? (
-          <div className="rounded-3xl bg-red-50 border border-red-200 p-5 text-red-700">{error}</div>
-        ) : null}
-
-        {loading ? (
-          <div className="rounded-3xl bg-white p-8 shadow-sm border border-slate-200 text-center text-slate-600">Chargement des chantiers...</div>
-        ) : chantiers.length === 0 ? (
-          <div className="rounded-3xl bg-white p-12 shadow-sm border border-slate-200 text-center text-slate-600">
-            <ClipboardList className="mx-auto mb-4 h-12 w-12 text-slate-400" />
-            <p className="text-lg font-semibold">Aucun chantier</p>
-            <p className="mt-2 text-sm text-slate-500">Créez un nouveau chantier pour commencer.</p>
-          </div>
-        ) : (
-          <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
-            {chantiers.map((chantier) => (
-              <button
-                key={chantier.id_chantier}
-                type="button"
-                onClick={() => handleCardClick(chantier.id_chantier)}
-                className="group text-left rounded-3xl bg-white p-6 shadow-sm border border-slate-200 hover:shadow-lg transition"
-              >
-                <div className="flex items-start justify-between gap-4 mb-4">
-                  <div>
-                    <h2 className="text-xl font-semibold text-slate-900">{chantier.nom}</h2>
-                    <p className="mt-2 text-sm text-slate-500">Réf. {chantier.reference || '—'}</p>
-                  </div>
-                  <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${STATUS_CLASSES[chantier.statut] || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
-                    {STATUS_LABELS[chantier.statut] || 'Inconnu'}
-                  </span>
-                </div>
-
-                <div className="mb-4">
-                  <p className="text-sm text-slate-500">Client</p>
-                  <p className="mt-1 text-base font-medium text-slate-800">{chantier.client_nom || 'Non renseigné'}</p>
-                </div>
-
-                <div className="mb-4">
-                  <div className="flex items-center justify-between text-sm text-slate-500 mb-2">
-                    <span>Progression</span>
-                    <span>{parseFloat(chantier.progression || 0).toFixed(0)}%</span>
-                  </div>
-                  <div className="h-3 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${getProgressColor(chantier.progression || 0)}`}
-                      style={{ width: `${chantier.progression || 0}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2 text-sm text-slate-500">
-                  <div className="rounded-2xl bg-slate-50 p-3">
-                    <div className="flex items-center gap-2">
-                      <CalendarDays className="w-4 h-4 text-slate-400" />
-                      <span>{chantier.date_debut || 'Date non définie'}</span>
-                    </div>
-                  </div>
-                  <div className="rounded-2xl bg-slate-50 p-3">
-                    <div className="flex items-center gap-2">
-                      <MapPin className="w-4 h-4 text-slate-400" />
-                      <span>{chantier.ville || 'Ville non définie'}</span>
-                    </div>
-                  </div>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
+
+      {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
+
+      {loading ? (
+        <Chargement texte="Chargement des chantiers…" />
+      ) : chantiers.length === 0 ? (
+        filtre ? (
+          <EtatVide icone={Search} titre="Aucun chantier trouvé" texte="Modifiez la recherche ou le filtre de statut."
+            action={<button type="button" onClick={() => { setSearch(''); setStatut(''); }} className="btn btn-soft">Effacer les filtres</button>} />
+        ) : (
+          <EtatVide icone={ClipboardList} titre="Aucun chantier" texte="Créez votre premier chantier pour suivre ses tâches, son équipe et son budget."
+            action={<Link href="/chantiers/nouveau" className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</Link>} />
+        )
+      ) : (
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {chantiers.map((chantier) => (
+            <li key={chantier.id_chantier}>
+              <Link
+                href={`/chantiers/${chantier.id_chantier}`}
+                className="flex h-full flex-col rounded-xl bg-app-surface border border-app-border p-5 transition-colors hover:border-app-border-strong hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+              >
+                <div className="flex items-start justify-between gap-3 mb-1">
+                  <p className="font-data text-[12px] uppercase tracking-[0.06em] text-app-muted">{chantier.reference || 'Sans référence'}</p>
+                  <StatutBadge statut={chantier.statut} />
+                </div>
+                <h2 className="text-[19px] font-semibold leading-[1.15] tracking-[-0.02em] text-app-text mb-3">{chantier.nom}</h2>
+
+                <ul className="space-y-1.5 text-[15px] text-app-muted mb-4">
+                  <li className="flex items-center gap-2 min-w-0">
+                    <User className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                    <span className="truncate">{chantier.client_nom || 'Client non renseigné'}</span>
+                  </li>
+                  <li className="flex items-center gap-2 min-w-0">
+                    <MapPin className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                    <span className="truncate">{chantier.ville || 'Ville non définie'}</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    <CalendarDays className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                    <span>{fmtDate(chantier.date_debut)}</span>
+                  </li>
+                </ul>
+
+                <Progression valeur={Math.round(parseFloat(chantier.progression) || 0)} label="Progression" className="mt-auto" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </AppLayout>
   );
 }

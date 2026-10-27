@@ -1,68 +1,70 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
-import { Plus, CalendarDays, CloudSnow, Sun, Cloud, CloudRain, Zap, FileText, User } from 'lucide-react';
+import { use, useCallback, useEffect, useState } from 'react';
+import { Plus, BookOpen, Sun, Cloud, CloudRain, CloudLightning, Wind, User } from 'lucide-react';
+import Modal from '../../../components/Modal';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide } from '../../../components/app/AppKit';
 
 const METEO_OPTIONS = [
-  { value: 'ensoleille', label: 'Ensoleillé', emoji: '☀️' },
-  { value: 'nuageux', label: 'Nuageux', emoji: '☁️' },
-  { value: 'pluie', label: 'Pluie', emoji: '🌧️' },
-  { value: 'orage', label: 'Orage', emoji: '⛈️' },
-  { value: 'vent_fort', label: 'Vent fort', emoji: '💨' },
+  { value: 'ensoleille', label: 'Ensoleillé', Icone: Sun },
+  { value: 'nuageux',    label: 'Nuageux',    Icone: Cloud },
+  { value: 'pluie',      label: 'Pluie',      Icone: CloudRain },
+  { value: 'orage',      label: 'Orage',      Icone: CloudLightning },
+  { value: 'vent_fort',  label: 'Vent fort',  Icone: Wind },
 ];
 
+const FORM_VIDE = () => ({
+  date_journal: new Date().toISOString().slice(0, 10),
+  meteo: 'ensoleille',
+  resume: '',
+  travaux_realises: '',
+  problemes: '',
+  decisions: '',
+  observations: '',
+});
+
+const fmtDate = (d) => new Date(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+function Bloc({ titre, texte }) {
+  if (!texte) return null;
+  return (
+    <div>
+      <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-app-faint">{titre}</p>
+      <p className="mt-1 text-[15px] text-app-text whitespace-pre-line leading-relaxed">{texte}</p>
+    </div>
+  );
+}
+
 export default function ChantierJournalPage({ params: paramsPromise }) {
-  const params = use(paramsPromise);
-  const id = params.id;
-  const router = useRouter();
-  const { data: session, status } = useSession();
+  const { id } = use(paramsPromise);
   const [journals, setJournals] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [form, setForm] = useState({
-    date_journal: new Date().toISOString().slice(0, 10),
-    meteo: 'ensoleille',
-    resume: '',
-    travaux_realises: '',
-    problemes: '',
-    decisions: '',
-    observations: '',
-  });
+  const [loadError, setLoadError] = useState('');
+  const [showModal, setShowModal] = useState(false);
+  const [form, setForm] = useState(FORM_VIDE);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (status === 'unauthenticated') {
-      router.push('/');
-      return;
-    }
-    if (status === 'authenticated') {
-      loadJournals();
-    }
-  }, [status, id]);
-
-  const loadJournals = async () => {
+  const loadJournals = useCallback(async () => {
     setLoading(true);
-    setError('');
+    setLoadError('');
     try {
       const res = await fetch(`/api/chantiers/${id}/journal`);
       const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error?.message || 'Impossible de charger le journal');
-      }
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Impossible de charger le journal');
       setJournals(json.data || []);
     } catch (err) {
-      setError(err.message || 'Erreur de chargement');
+      setLoadError(err.message || 'Erreur de chargement');
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
-  const handleChange = (field) => (event) => {
-    setForm((prev) => ({ ...prev, [field]: event.target.value }));
-  };
+  useEffect(() => { loadJournals(); }, [loadJournals]);
+
+  const handleChange = (field) => (event) => setForm((prev) => ({ ...prev, [field]: event.target.value }));
+
+  const ouvrir = () => { setForm(FORM_VIDE()); setError(''); setShowModal(true); };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -75,10 +77,8 @@ export default function ChantierJournalPage({ params: paramsPromise }) {
         body: JSON.stringify(form),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error?.message || 'Erreur lors de l’ajout du journal');
-      }
-      setForm((prev) => ({ ...prev, resume: '', travaux_realises: '', problemes: '', decisions: '', observations: '' }));
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’ajout au journal');
+      setShowModal(false);
       loadJournals();
     } catch (err) {
       setError(err.message || 'Erreur inattendue');
@@ -88,148 +88,91 @@ export default function ChantierJournalPage({ params: paramsPromise }) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-6xl mx-auto px-6">
-        <div className="flex items-center justify-between gap-4 mb-8">
-          <div>
-            <h1 className="text-4xl font-bold text-slate-900">Journal de chantier</h1>
-            <p className="mt-2 text-slate-500">Consultez et ajoutez des entrées quotidiennes pour le chantier.</p>
-          </div>
-          <button type="button" onClick={() => router.push(`/chantiers/${id}`)} className="inline-flex items-center gap-2 rounded-3xl bg-slate-100 px-5 py-3 text-slate-700 hover:bg-slate-200 transition">
-            <Plus className="w-4 h-4" /> Retour au chantier
-          </button>
-        </div>
+    <>
+      <EnTetePage
+        titre="Journal de chantier"
+        description="Une entrée par jour : météo, travaux réalisés, problèmes et décisions."
+        actions={<button type="button" onClick={ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle entrée</button>}
+      />
 
-        <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200 mb-8">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="rounded-3xl bg-indigo-600 p-3 text-white shadow-md">
-              <CalendarDays className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-2xl font-semibold text-slate-900">Nouvelle entrée</h2>
-              <p className="text-sm text-slate-500">Ajoutez un rapport quotidien pour le chantier.</p>
-            </div>
-          </div>
+      {loadError && <div className="mb-5"><Alerte>{loadError}</Alerte></div>}
 
-          {error ? (
-            <div className="rounded-3xl bg-red-50 border border-red-200 p-4 text-red-700 mb-6">{error}</div>
-          ) : null}
-
-          <form onSubmit={handleSubmit} className="grid gap-6">
-            <div className="grid gap-6 sm:grid-cols-3">
-              <label className="space-y-2">
-                <span className="text-sm font-medium text-slate-700">Date</span>
-                <input type="date" value={form.date_journal} onChange={handleChange('date_journal')} className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-indigo-500" />
-              </label>
-              <label className="space-y-2">
-                <span className="text-sm font-medium text-slate-700">Météo</span>
-                <select value={form.meteo} onChange={handleChange('meteo')} className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-indigo-500">
-                  {METEO_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>{option.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-2">
-                <span className="text-sm font-medium text-slate-700">Résumé</span>
-                <input value={form.resume} onChange={handleChange('resume')} className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-indigo-500" />
-              </label>
-            </div>
-
-            <div className="grid gap-6 sm:grid-cols-2">
-              <label className="space-y-2">
-                <span className="text-sm font-medium text-slate-700">Travaux réalisés</span>
-                <textarea value={form.travaux_realises} onChange={handleChange('travaux_realises')} rows={3} className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-indigo-500" />
-              </label>
-              <label className="space-y-2">
-                <span className="text-sm font-medium text-slate-700">Problèmes</span>
-                <textarea value={form.problemes} onChange={handleChange('problemes')} rows={3} className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-indigo-500" />
-              </label>
-            </div>
-
-            <div className="grid gap-6 sm:grid-cols-2">
-              <label className="space-y-2">
-                <span className="text-sm font-medium text-slate-700">Décisions</span>
-                <textarea value={form.decisions} onChange={handleChange('decisions')} rows={3} className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-indigo-500" />
-              </label>
-              <label className="space-y-2">
-                <span className="text-sm font-medium text-slate-700">Observations</span>
-                <textarea value={form.observations} onChange={handleChange('observations')} rows={3} className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-indigo-500" />
-              </label>
-            </div>
-
-            <div className="flex flex-col gap-4 sm:flex-row sm:justify-end">
-              <button type="button" onClick={() => router.push(`/chantiers/${id}`)} className="rounded-3xl border border-slate-200 px-6 py-3 text-slate-700 hover:bg-slate-100 transition">Annuler</button>
-              <button type="submit" disabled={saving} className="rounded-3xl bg-indigo-600 px-6 py-3 text-white font-semibold shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition disabled:opacity-60 flex items-center gap-2 justify-center">
-                <Plus className="w-4 h-4" /> {saving ? 'Ajout...' : 'Nouvelle entrée'}
-              </button>
-            </div>
-          </form>
-        </div>
-
-        <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200">
-          <div className="flex items-center gap-3 mb-6">
-            <div className="rounded-3xl bg-slate-100 p-3 text-slate-700 shadow-sm">
-              <FileText className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-2xl font-semibold text-slate-900">Entrées du journal</h2>
-              <p className="text-sm text-slate-500">Dernières entrées classées par date.</p>
-            </div>
-          </div>
-
-          {loading ? (
-            <p className="text-slate-600">Chargement des journaux...</p>
-          ) : journals.length === 0 ? (
-            <p className="text-slate-600">Aucune entrée journal pour le moment.</p>
-          ) : (
-            <div className="space-y-6">
-              {journals.map((journal) => {
-                const option = METEO_OPTIONS.find((item) => item.value === journal.meteo);
-                return (
-                  <div key={journal.id_journal} className="rounded-3xl border border-slate-200 bg-slate-50 p-6">
-                    <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                      <div>
-                        <p className="text-sm text-slate-500">{journal.date_journal}</p>
-                        <h3 className="mt-2 text-xl font-semibold text-slate-900">{option?.emoji || '📝'} {option?.label || journal.meteo}</h3>
-                      </div>
-                      <div className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-sm font-medium text-slate-700 border border-slate-200">
-                        <User className="w-4 h-4" />
-                        {journal.redacteur_prenom || 'Utilisateur'} {journal.redacteur_nom || ''}
-                      </div>
-                    </div>
-                    <div className="mt-4 grid gap-4 md:grid-cols-2">
-                      <div>
-                        <p className="text-sm font-medium text-slate-700">Résumé</p>
-                        <p className="mt-2 text-slate-600 whitespace-pre-line">{journal.resume || 'Aucun résumé.'}</p>
-                      </div>
-                      <div>
-                        <p className="text-sm font-medium text-slate-700">Travaux réalisés</p>
-                        <p className="mt-2 text-slate-600 whitespace-pre-line">{journal.travaux_realises || 'Aucun renseignement.'}</p>
-                      </div>
-                    </div>
-                    {(journal.problemes || journal.decisions || journal.observations) && (
-                      <div className="mt-4 grid gap-4 md:grid-cols-3">
-                        <div>
-                          <p className="text-sm font-medium text-slate-700">Problèmes</p>
-                          <p className="mt-2 text-slate-600 whitespace-pre-line">{journal.problemes || '—'}</p>
-                        </div>
-                        <div>
-                          <p className="text-sm font-medium text-slate-700">Décisions</p>
-                          <p className="mt-2 text-slate-600 whitespace-pre-line">{journal.decisions || '—'}</p>
-                        </div>
-                        <div>
-                          <p className="text-sm font-medium text-slate-700">Observations</p>
-                          <p className="mt-2 text-slate-600 whitespace-pre-line">{journal.observations || '—'}</p>
-                        </div>
-                      </div>
-                    )}
+      {loading ? (
+        <Chargement texte="Chargement du journal…" />
+      ) : journals.length === 0 ? (
+        <EtatVide icone={BookOpen} titre="Le journal est vide" texte="Ajoutez la première entrée pour garder la trace de la journée."
+          action={<button type="button" onClick={ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle entrée</button>} />
+      ) : (
+        <ol className="space-y-4">
+          {journals.map((journal) => {
+            const meteo = METEO_OPTIONS.find((m) => m.value === journal.meteo);
+            const Icone = meteo?.Icone || Cloud;
+            return (
+              <li key={journal.id_journal} className="rounded-xl border border-app-border bg-app-surface">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4 border-b border-app-border">
+                  <div>
+                    <p className="text-[17px] font-semibold text-app-text first-letter:uppercase">{fmtDate(journal.date_journal)}</p>
+                    <p className="mt-0.5 inline-flex items-center gap-1.5 text-[15px] text-app-muted">
+                      <Icone className="w-4 h-4 text-app-faint" aria-hidden="true" /> {meteo?.label || journal.meteo}
+                    </p>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+                  <p className="inline-flex items-center gap-2 text-[15px] text-app-muted">
+                    <User className="w-4 h-4 text-app-faint" aria-hidden="true" />
+                    {`${journal.redacteur_prenom || 'Utilisateur'} ${journal.redacteur_nom || ''}`.trim()}
+                  </p>
+                </div>
+                <div className="px-5 py-4 grid gap-4 md:grid-cols-2">
+                  <Bloc titre="Résumé" texte={journal.resume} />
+                  <Bloc titre="Travaux réalisés" texte={journal.travaux_realises} />
+                  <Bloc titre="Problèmes" texte={journal.problemes} />
+                  <Bloc titre="Décisions" texte={journal.decisions} />
+                  <Bloc titre="Observations" texte={journal.observations} />
+                  {!journal.resume && !journal.travaux_realises && !journal.problemes && !journal.decisions && !journal.observations && (
+                    <p className="text-[15px] text-app-faint">Aucun détail saisi.</p>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Nouvelle entrée du journal" size="lg">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <Alerte>{error}</Alerte>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Champ label="Date" htmlFor="j-date">
+              <input id="j-date" type="date" value={form.date_journal} onChange={handleChange('date_journal')} className="input-neu" required />
+            </Champ>
+            <Champ label="Météo" htmlFor="j-meteo">
+              <select id="j-meteo" value={form.meteo} onChange={handleChange('meteo')} className="select-neu">
+                {METEO_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </Champ>
+          </div>
+          <Champ label="Résumé" htmlFor="j-resume">
+            <input id="j-resume" value={form.resume} onChange={handleChange('resume')} className="input-neu" placeholder="La journée en une phrase" />
+          </Champ>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Champ label="Travaux réalisés" htmlFor="j-travaux">
+              <textarea id="j-travaux" value={form.travaux_realises} onChange={handleChange('travaux_realises')} rows={3} className="textarea-neu" />
+            </Champ>
+            <Champ label="Problèmes" htmlFor="j-pb">
+              <textarea id="j-pb" value={form.problemes} onChange={handleChange('problemes')} rows={3} className="textarea-neu" />
+            </Champ>
+            <Champ label="Décisions" htmlFor="j-dec">
+              <textarea id="j-dec" value={form.decisions} onChange={handleChange('decisions')} rows={3} className="textarea-neu" />
+            </Champ>
+            <Champ label="Observations" htmlFor="j-obs">
+              <textarea id="j-obs" value={form.observations} onChange={handleChange('observations')} rows={3} className="textarea-neu" />
+            </Champ>
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={() => setShowModal(false)} className="btn btn-soft">Annuler</button>
+            <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Ajout…' : 'Ajouter au journal'}</button>
+          </div>
+        </form>
+      </Modal>
+    </>
   );
 }

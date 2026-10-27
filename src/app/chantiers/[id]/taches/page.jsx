@@ -1,315 +1,288 @@
-'use client';
+"use client";
 
-import { use, useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
-import { Plus, CheckCircle, ArrowLeft } from 'lucide-react';
-import Modal from '../../../components/Modal';
+import { use, useEffect, useState, useCallback } from "react";
+import Link from "next/link";
+import { Plus, Search, CheckSquare, Trash2, Edit3, Upload } from "lucide-react";
+import Modal from "../../../components/Modal";
+import StatutBadge from "../../../components/StatutBadge";
+import {
+  Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, Priorite, PRIORITES, Progression,
+} from "../../../components/app/AppKit";
+import { useChantier } from "../../../components/chantier/ChantierContext";
 
-const STATUS_LABELS = {
-  a_faire:    'À faire',
-  en_cours:   'En cours',
-  en_attente: 'En attente',
-  termine:    'Terminé',
+const STATUTS = [
+  { value: "a_faire",    label: "À faire" },
+  { value: "en_cours",   label: "En cours" },
+  { value: "en_attente", label: "En attente" },
+  { value: "termine",    label: "Terminé" },
+];
+
+const fmtDate = (d) => d ? new Date(d).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : "—";
+
+const EMPTY_FORM = {
+  nom: "", description: "", lot: "", date_debut: "", date_fin_prevue: "",
+  duree_jours: 1, priorite: "normale", statut: "a_faire", pourcentage: 0,
 };
 
-const PRIORITY_LABELS = {
-  basse:   'Basse',
-  normale: 'Normale',
-  haute:   'Haute',
-  urgente: 'Urgente',
-};
-
-const STATUS_CLASSES = {
-  a_faire:    'bg-slate-100 text-slate-700 border-slate-200',
-  en_cours:   'bg-emerald-100 text-emerald-700 border-emerald-200',
-  en_attente: 'bg-yellow-100 text-yellow-700 border-yellow-200',
-  termine:    'bg-slate-200 text-slate-700 border-slate-300',
-};
-
-const PRIORITY_CLASSES = {
-  basse:   'bg-slate-100 text-slate-700',
-  normale: 'bg-blue-100 text-blue-700',
-  haute:   'bg-orange-100 text-orange-700',
-  urgente: 'bg-red-100 text-red-700',
-};
-
-const inputCls = 'w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-indigo-500 text-sm';
-
-export default function ChantierTachesPage({ params: paramsPromise }) {
-  const params = use(paramsPromise);
-  const id = params.id;
-  const router = useRouter();
-  const { status } = useSession();
+export default function TachesPage({ params: paramsPromise }) {
+  const { id } = use(paramsPromise);
+  const { recharger } = useChantier();
 
   const [tasks, setTasks] = useState([]);
+  const [lots, setLots] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  const [loadError, setLoadError] = useState("");
+  const [search, setSearch] = useState("");
+  const [filterStatut, setFilterStatut] = useState("");
+  const [filterPriorite, setFilterPriorite] = useState("");
   const [showModal, setShowModal] = useState(false);
-  const [form, setForm] = useState({
-    nom: '', description: '', date_debut: '', date_fin_prevue: '',
-    priorite: 'normale', statut: 'a_faire',
-  });
+  const [editTask, setEditTask] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
-  const [updating, setUpdating] = useState({});
+  const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (status === 'unauthenticated') { router.push('/'); return; }
-    if (status === 'authenticated') fetchTasks();
-  }, [status, id, statusFilter]);
-
-  const fetchTasks = async () => {
+  const loadTasks = useCallback(async () => {
     setLoading(true);
-    setError('');
+    setLoadError("");
     try {
-      const p = new URLSearchParams();
-      if (statusFilter) p.set('statut', statusFilter);
-      const res = await fetch(`/api/chantiers/${id}/taches?${p.toString()}`);
+      const res = await fetch(`/api/chantiers/${id}/taches`);
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Impossible de charger les tâches');
-      setTasks(json.data || []);
+      if (!res.ok) throw new Error(json.error?.message || "Impossible de charger les tâches.");
+      const data = Array.isArray(json.data) ? json.data : [];
+      setTasks(data);
+      setLots([...new Set(data.filter((t) => t.lot_nom).map((t) => t.lot_nom))].sort());
     } catch (err) {
-      setError(err.message || 'Erreur de chargement');
+      setTasks([]);
+      setLoadError(err.message);
     } finally {
       setLoading(false);
     }
+  }, [id]);
+
+  useEffect(() => { loadTasks(); }, [loadTasks]);
+
+  const filtered = tasks.filter((t) => {
+    if (filterStatut && t.statut !== filterStatut) return false;
+    if (filterPriorite && t.priorite !== filterPriorite) return false;
+    if (search && !t.nom.toLowerCase().includes(search.toLowerCase())) return false;
+    return true;
+  });
+
+  const stats = {
+    total: tasks.length,
+    en_cours: tasks.filter((t) => t.statut === "en_cours").length,
+    termine: tasks.filter((t) => t.statut === "termine").length,
+    urgentes: tasks.filter((t) => t.priorite === "urgente" || t.priorite === "haute").length,
   };
 
-  const setField = (f) => (e) => setForm((p) => ({ ...p, [f]: e.target.value }));
+  function openCreate() {
+    setEditTask(null);
+    setForm(EMPTY_FORM);
+    setError("");
+    setShowModal(true);
+  }
 
-  const handleCreate = async (e) => {
+  function openEdit(task) {
+    setEditTask(task);
+    setForm({
+      nom: task.nom || "",
+      description: task.description || "",
+      lot: task.lot_nom || "",
+      date_debut: task.date_debut ? task.date_debut.split("T")[0] : "",
+      date_fin_prevue: task.date_fin_prevue ? task.date_fin_prevue.split("T")[0] : "",
+      duree_jours: task.duree_jours || 1,
+      priorite: task.priorite || "normale",
+      statut: task.statut || "a_faire",
+      pourcentage: task.pourcentage || 0,
+    });
+    setError("");
+    setShowModal(true);
+  }
+
+  async function handleSubmit(e) {
     e.preventDefault();
-    if (!form.nom.trim()) { setError('Le nom de la tâche est requis.'); return; }
+    if (!form.nom.trim()) return setError("Le nom est obligatoire.");
     if (form.date_debut && form.date_fin_prevue && form.date_fin_prevue < form.date_debut) {
-      setError('La date de fin doit être supérieure ou égale à la date de début.');
-      return;
+      return setError("La date de fin doit être postérieure ou égale à la date de début.");
     }
     setSaving(true);
-    setError('');
+    setError("");
+
     try {
+      const body = { ...form, duree_jours: parseInt(form.duree_jours, 10), pourcentage: parseFloat(form.pourcentage) };
       const res = await fetch(`/api/chantiers/${id}/taches`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        method: editTask ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editTask ? { id_tache: editTask.id_tache, ...body } : body),
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de la création de la tâche');
-      setForm({ nom: '', description: '', date_debut: '', date_fin_prevue: '', priorite: 'normale', statut: 'a_faire' });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error?.message || d.message || "Erreur"); }
       setShowModal(false);
-      fetchTasks();
+      loadTasks();
+      recharger();
     } catch (err) {
-      setError(err.message || 'Erreur inattendue');
+      setError(err.message);
     } finally {
       setSaving(false);
     }
-  };
+  }
 
-  const handleUpdate = async (taskId, field, value) => {
-    setUpdating((p) => ({ ...p, [taskId]: true }));
+  async function handleDelete(task) {
+    if (!confirm(`Supprimer la tâche « ${task.nom} » ?`)) return;
     try {
       const res = await fetch(`/api/chantiers/${id}/taches`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id_tache: taskId, [field]: value }),
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id_tache: task.id_tache }),
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de la mise à jour');
-      fetchTasks();
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        throw new Error(d.error?.message || d.message || "Suppression impossible");
+      }
+      loadTasks();
+      recharger();
     } catch (err) {
-      setError(err.message || 'Erreur de mise à jour');
-    } finally {
-      setUpdating((p) => ({ ...p, [taskId]: false }));
+      alert(err.message);
     }
-  };
+  }
 
-  const filteredTasks = useMemo(() => {
-    if (!statusFilter) return tasks;
-    return tasks.filter((t) => t.statut === statusFilter);
-  }, [tasks, statusFilter]);
+  const set = (champ) => (e) => setForm({ ...form, [champ]: e.target.value });
 
   return (
-    <div className="min-h-screen bg-slate-50 py-6 sm:py-8">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6">
+    <>
+      <EnTetePage
+        titre="Tâches"
+        description={`${stats.total} tâche${stats.total > 1 ? "s" : ""} au total`}
+        actions={<>
+          <Link href="/import-taches" className="btn btn-soft"><Upload className="w-4 h-4" aria-hidden="true" /> Importer</Link>
+          <button type="button" onClick={openCreate} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle tâche</button>
+        </>}
+      />
 
-        {/* ── En-tête ── */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6 sm:mb-8">
-          <div>
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900">Tâches</h1>
-            <p className="mt-1 text-sm text-slate-500">Gérez les tâches du chantier et mettez à jour l'avancement.</p>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-3">
-            <button
-              type="button"
-              onClick={() => setShowModal(true)}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-3xl bg-indigo-600 px-5 py-3 text-white font-semibold shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition text-sm"
-            >
-              <Plus className="w-4 h-4" /> Nouvelle tâche
-            </button>
-            <button
-              type="button"
-              onClick={() => router.push(`/chantiers/${id}`)}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-3xl bg-slate-100 px-5 py-3 text-slate-700 hover:bg-slate-200 transition text-sm"
-            >
-              <ArrowLeft className="w-4 h-4" /> Retour
-            </button>
-          </div>
+      <GrilleKpi>
+        <Kpi label="Total" valeur={stats.total} />
+        <Kpi label="En cours" valeur={stats.en_cours} ton="accent" />
+        <Kpi label="Terminées" valeur={stats.termine} ton="ok" />
+        <Kpi label="Urgentes ou hautes" valeur={stats.urgentes} ton={stats.urgentes ? "alerte" : "neutre"} />
+      </GrilleKpi>
+
+      <div className="flex flex-col sm:flex-row gap-3 mb-5">
+        <div className="relative flex-1">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-app-faint" aria-hidden="true" />
+          <input
+            type="search" placeholder="Rechercher une tâche" aria-label="Rechercher une tâche"
+            value={search} onChange={(e) => setSearch(e.target.value)}
+            className="input-neu pl-10"
+          />
         </div>
-
-        {/* ── Filtre statut ── */}
-        <div className="flex items-center gap-3 mb-6 overflow-x-auto pb-1">
-          <span className="text-sm font-medium text-slate-600 shrink-0">Statut :</span>
-          <div className="flex gap-2">
-            {[['', 'Toutes'], ...Object.entries(STATUS_LABELS)].map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setStatusFilter(key)}
-                className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-medium transition border ${
-                  statusFilter === key
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-indigo-300'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {error && <div className="rounded-3xl bg-red-50 border border-red-200 p-4 text-red-700 mb-5 text-sm">{error}</div>}
-
-        {/* ── Liste tâches ── */}
-        {loading ? (
-          <div className="rounded-3xl bg-white p-8 text-center text-slate-600 text-sm border border-slate-200 shadow-sm">Chargement des tâches...</div>
-        ) : filteredTasks.length === 0 ? (
-          <div className="rounded-3xl bg-white p-10 text-center text-slate-600 border border-slate-200 shadow-sm">
-            <p className="font-semibold mb-1">Aucune tâche</p>
-            <p className="text-sm text-slate-500">Créez une tâche via le bouton "Nouvelle tâche".</p>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {filteredTasks.map((task) => (
-              <div key={task.id_tache} className="rounded-3xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
-
-                {/* ── Ligne titre + badges ── */}
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mb-4">
-                  <div>
-                    <h3 className="text-base sm:text-lg font-semibold text-slate-900">{task.nom}</h3>
-                    <p className="mt-1 text-sm text-slate-500">
-                      Fin prévue : {task.date_fin_prevue || 'Non définie'}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${STATUS_CLASSES[task.statut]}`}>
-                      {STATUS_LABELS[task.statut] || task.statut}
-                    </span>
-                    <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold ${PRIORITY_CLASSES[task.priorite]}`}>
-                      {PRIORITY_LABELS[task.priorite] || 'Normale'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* ── Barre progression ── */}
-                <div className="mb-4">
-                  <div className="flex items-center justify-between text-sm text-slate-500 mb-1.5">
-                    <span>Avancement</span>
-                    <span className="font-medium">{task.pourcentage ?? 0}%</span>
-                  </div>
-                  <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${task.pourcentage ?? 0}%` }} />
-                  </div>
-                </div>
-
-                {/* ── Contrôles ── */}
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <label className="space-y-1.5">
-                    <span className="text-xs uppercase tracking-wide text-slate-500">Modifier statut</span>
-                    <select
-                      value={task.statut}
-                      onChange={(e) => handleUpdate(task.id_tache, 'statut', e.target.value)}
-                      className={inputCls}
-                    >
-                      {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                    </select>
-                  </label>
-                  <label className="space-y-1.5">
-                    <span className="text-xs uppercase tracking-wide text-slate-500">Pourcentage</span>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number" min="0" max="100"
-                        defaultValue={task.pourcentage ?? 0}
-                        onBlur={(e) => handleUpdate(task.id_tache, 'pourcentage', Number(e.target.value))}
-                        className={inputCls}
-                      />
-                      <button
-                        type="button"
-                        disabled={updating[task.id_tache]}
-                        className="shrink-0 rounded-3xl bg-indigo-600 px-4 py-3 text-white hover:bg-indigo-700 transition disabled:opacity-50"
-                      >
-                        <CheckCircle className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </label>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        <select value={filterStatut} onChange={(e) => setFilterStatut(e.target.value)} aria-label="Filtrer par statut" className="select-neu sm:w-48">
+          <option value="">Tous les statuts</option>
+          {STATUTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+        </select>
+        <select value={filterPriorite} onChange={(e) => setFilterPriorite(e.target.value)} aria-label="Filtrer par priorité" className="select-neu sm:w-48">
+          <option value="">Toutes les priorités</option>
+          {Object.entries(PRIORITES).map(([v, p]) => <option key={v} value={v}>{p.label}</option>)}
+        </select>
       </div>
 
-      {/* ── Modal nouvelle tâche ── */}
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Nouvelle tâche" size="md">
-        <form onSubmit={handleCreate} className="space-y-4">
-          {error && <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-red-700 text-sm">{error}</div>}
+      {loadError && <div className="mb-5"><Alerte>{loadError}</Alerte></div>}
 
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-slate-700">Nom *</span>
-            <input type="text" value={form.nom} onChange={setField('nom')} className={inputCls} required />
-          </label>
+      {loading ? (
+        <Chargement texte="Chargement des tâches…" />
+      ) : filtered.length === 0 ? (
+        <EtatVide
+          icone={CheckSquare}
+          titre={tasks.length === 0 ? "Aucune tâche pour ce chantier" : "Aucune tâche ne correspond aux filtres"}
+          action={tasks.length === 0 && (
+            <button type="button" onClick={openCreate} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Créer une première tâche</button>
+          )}
+        />
+      ) : (
+        <ul className="rounded-xl border border-app-border bg-app-surface divide-y divide-app-border">
+          {filtered.map((task) => (
+            <li key={task.id_tache} className="px-5 py-4 hover:bg-app-hover transition-colors">
+              <div className="flex items-start gap-4">
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-[17px] font-semibold text-app-text">{task.nom}</p>
+                    {task.lot_nom && (
+                      <span className="rounded-full border border-app-border px-2 py-0.5 text-[13px] text-app-muted">{task.lot_nom}</span>
+                    )}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[15px] text-app-muted">
+                    <StatutBadge statut={task.statut} />
+                    <Priorite priorite={task.priorite} />
+                    <span className="font-data text-[13px]">{fmtDate(task.date_debut)} → {fmtDate(task.date_fin_prevue)}</span>
+                    <span className="font-data text-[13px]">{task.duree_jours || 1} j</span>
+                  </div>
+                  <Progression valeur={task.pourcentage} label={`Avancement de ${task.nom}`} className="mt-3 max-w-md" />
+                </div>
 
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-slate-700">Description</span>
-            <textarea value={form.description} onChange={setField('description')} rows={3} className={inputCls} />
-          </label>
+                <div className="flex gap-1 shrink-0">
+                  <button type="button" onClick={() => openEdit(task)} aria-label={`Modifier ${task.nom}`}
+                    className="w-10 h-10 flex items-center justify-center rounded-lg text-app-faint hover:bg-app-subtle hover:text-app-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent">
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button type="button" onClick={() => handleDelete(task)} aria-label={`Supprimer ${task.nom}`}
+                    className="w-10 h-10 flex items-center justify-center rounded-lg text-app-faint hover:bg-app-danger-soft hover:text-app-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1.5">
-              <span className="text-sm font-medium text-slate-700">Date de début</span>
-              <input type="date" value={form.date_debut} onChange={setField('date_debut')} className={inputCls} />
-            </label>
-            <label className="space-y-1.5">
-              <span className="text-sm font-medium text-slate-700">Date fin prévue</span>
-              <input type="date" value={form.date_fin_prevue} onChange={setField('date_fin_prevue')} className={inputCls} />
-            </label>
+      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editTask ? "Modifier la tâche" : "Nouvelle tâche"}>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <Alerte>{error}</Alerte>
+
+          <Champ label="Nom *" htmlFor="t-nom">
+            <input id="t-nom" type="text" value={form.nom} onChange={set("nom")} placeholder="Ex. : fondations bâtiment A" className="input-neu" autoFocus />
+          </Champ>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Champ label="Lot" htmlFor="t-lot">
+              <input id="t-lot" type="text" value={form.lot} onChange={set("lot")} placeholder="Ex. : gros œuvre" list="lots-list" className="input-neu" />
+              <datalist id="lots-list">{lots.map((l) => <option key={l} value={l} />)}</datalist>
+            </Champ>
+            <Champ label="Durée (jours)" htmlFor="t-duree">
+              <input id="t-duree" type="number" min="1" value={form.duree_jours} onChange={set("duree_jours")} className="input-neu" />
+            </Champ>
+            <Champ label="Date de début" htmlFor="t-debut">
+              <input id="t-debut" type="date" value={form.date_debut} onChange={set("date_debut")} className="input-neu" />
+            </Champ>
+            <Champ label="Fin prévue" htmlFor="t-fin">
+              <input id="t-fin" type="date" value={form.date_fin_prevue} onChange={set("date_fin_prevue")} className="input-neu" />
+            </Champ>
+            <Champ label="Priorité" htmlFor="t-prio">
+              <select id="t-prio" value={form.priorite} onChange={set("priorite")} className="select-neu">
+                {Object.entries(PRIORITES).map(([v, p]) => <option key={v} value={v}>{p.label}</option>)}
+              </select>
+            </Champ>
+            <Champ label="Statut" htmlFor="t-statut">
+              <select id="t-statut" value={form.statut} onChange={set("statut")} className="select-neu">
+                {STATUTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+              </select>
+            </Champ>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="space-y-1.5">
-              <span className="text-sm font-medium text-slate-700">Priorité</span>
-              <select value={form.priorite} onChange={setField('priorite')} className={inputCls}>
-                {Object.entries(PRIORITY_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-            </label>
-            <label className="space-y-1.5">
-              <span className="text-sm font-medium text-slate-700">Statut</span>
-              <select value={form.statut} onChange={setField('statut')} className={inputCls}>
-                {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-              </select>
-            </label>
-          </div>
+          <Champ label={`Avancement (${parseFloat(form.pourcentage || 0).toFixed(0)} %)`} htmlFor="t-pct">
+            <input id="t-pct" type="range" min="0" max="100" value={form.pourcentage} onChange={set("pourcentage")} className="w-full accent-[var(--app-accent)]" />
+          </Champ>
 
-          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
-            <button type="button" onClick={() => setShowModal(false)} className="w-full sm:w-auto rounded-3xl border border-slate-200 px-5 py-3 text-slate-700 hover:bg-slate-50 transition text-sm font-medium">
-              Annuler
-            </button>
-            <button type="submit" disabled={saving} className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-3xl bg-indigo-600 px-6 py-3 text-white font-semibold shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition disabled:opacity-60 text-sm">
-              <CheckCircle className="w-4 h-4" />{saving ? 'Création...' : 'Ajouter la tâche'}
+          <Champ label="Description" htmlFor="t-desc">
+            <textarea id="t-desc" rows={3} value={form.description} onChange={set("description")} placeholder="Facultatif" className="textarea-neu" />
+          </Champ>
+
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={() => setShowModal(false)} className="btn btn-soft">Annuler</button>
+            <button type="submit" disabled={saving} className="btn btn-primary">
+              {saving ? "Enregistrement…" : editTask ? "Enregistrer" : "Créer la tâche"}
             </button>
           </div>
         </form>
       </Modal>
-    </div>
+    </>
   );
 }

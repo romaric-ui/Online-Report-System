@@ -1,26 +1,25 @@
 'use client';
 
-import { use, useEffect, useState, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
-import { ArrowLeft, Save, Clock } from 'lucide-react';
+import { use, useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { Save, Clock, Check, ChevronLeft, ChevronRight, Users } from 'lucide-react';
+import { Alerte, Chargement, EnTetePage, EtatVide } from '../../../components/app/AppKit';
 
-const STATUT_LABELS = {
-  present: 'Présent',
-  absent: 'Absent',
-  retard: 'Retard',
-  conge: 'Congé',
+const STATUTS = {
+  present: { label: 'Présent', point: 'bg-app-success' },
+  retard:  { label: 'Retard',  point: 'bg-[var(--st-attente-fg)]' },
+  absent:  { label: 'Absent',  point: 'bg-app-danger' },
+  conge:   { label: 'Congé',   point: 'bg-app-faint' },
 };
 
-const STATUT_CLASSES = {
-  present: 'text-emerald-700 bg-emerald-50 border-emerald-200',
-  absent: 'text-red-700 bg-red-50 border-red-200',
-  retard: 'text-yellow-700 bg-yellow-50 border-yellow-200',
-  conge: 'text-blue-700 bg-blue-50 border-blue-200',
-};
+const LIGNE_VIDE = { heure_arrivee: '', heure_depart: '', statut: 'present', note: '' };
 
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
+const todayISO = () => new Date().toISOString().slice(0, 10);
+
+function decalerJour(iso, n) {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
 }
 
 function calcHeures(arrivee, depart) {
@@ -28,15 +27,13 @@ function calcHeures(arrivee, depart) {
   const [hA, mA] = arrivee.split(':').map(Number);
   const [hD, mD] = depart.split(':').map(Number);
   const total = (hD * 60 + mD) - (hA * 60 + mA);
-  if (total <= 0) return null;
-  return (total / 60).toFixed(2);
+  return total > 0 ? total / 60 : null;
 }
 
+const fmtHeures = (h) => `${h.toFixed(2).replace('.', ',')} h`;
+
 export default function ChantierPointagePage({ params: paramsPromise }) {
-  const params = use(paramsPromise);
-  const id = params.id;
-  const router = useRouter();
-  const { data: session, status } = useSession();
+  const { id } = use(paramsPromise);
 
   const [date, setDate] = useState(todayISO());
   const [equipe, setEquipe] = useState([]);
@@ -48,86 +45,62 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (status === 'loading') return;
-    if (status === 'unauthenticated') { router.push('/'); return; }
-    if (status === 'authenticated') {
-      fetchEquipe();
-    }
-  }, [status, id]);
-
-  useEffect(() => {
-    if (equipe.length > 0) fetchPointages();
-  }, [date, equipe]);
-
-  const fetchEquipe = async () => {
     setLoading(true);
-    try {
-      const res = await fetch(`/api/chantiers/${id}/equipe`);
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || "Impossible de charger l'équipe");
-      setEquipe(json.data || []);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+    fetch(`/api/chantiers/${id}/equipe`)
+      .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
+      .then(({ ok, j }) => {
+        if (!ok || !j.success) throw new Error(j.error?.message || "Impossible de charger l'équipe");
+        setEquipe(j.data || []);
+      })
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  }, [id]);
 
-  const fetchPointages = async () => {
+  // Recharge les pointages du jour ; les lignes sans pointage repartent à vide
+  const fetchPointages = useCallback(async () => {
     try {
       const res = await fetch(`/api/chantiers/${id}/pointage?date=${date}`);
       const json = await res.json();
       if (!res.ok || !json.success) return;
       const map = {};
-      const rowMap = {};
-      for (const p of (json.data || [])) {
-        map[p.id_ouvrier] = p;
-        rowMap[p.id_ouvrier] = {
+      for (const p of json.data || []) map[p.id_ouvrier] = p;
+      setPointages(map);
+      setRows(Object.fromEntries(equipe.map((o) => {
+        const p = map[o.id_ouvrier];
+        return [o.id_ouvrier, p ? {
           heure_arrivee: p.heure_arrivee?.slice(0, 5) || '',
           heure_depart: p.heure_depart?.slice(0, 5) || '',
           statut: p.statut || 'present',
           note: p.note || '',
-        };
-      }
-      setPointages(map);
-      setRows((prev) => {
-        // Initialiser seulement les ouvriers sans données locales
-        const merged = { ...prev };
-        for (const ouvrier of equipe) {
-          const oid = ouvrier.id_ouvrier;
-          if (!merged[oid]) {
-            merged[oid] = rowMap[oid] || { heure_arrivee: '', heure_depart: '', statut: 'present', note: '' };
-          } else if (rowMap[oid]) {
-            merged[oid] = rowMap[oid];
-          }
-        }
-        return merged;
-      });
+        } : { ...LIGNE_VIDE }];
+      })));
     } catch {
-      // non-bloquant
+      // non bloquant
     }
+  }, [id, date, equipe]);
+
+  useEffect(() => {
+    setSaved({});
+    if (equipe.length > 0) fetchPointages();
+  }, [fetchPointages, equipe.length]);
+
+  const getRow = (oid) => rows[oid] || LIGNE_VIDE;
+
+  const handleRowChange = (oid, field) => (e) => {
+    setRows((prev) => ({ ...prev, [oid]: { ...getRow(oid), [field]: e.target.value } }));
+    setSaved((prev) => ({ ...prev, [oid]: false }));
   };
 
-  const getRow = (ouvrierId) => rows[ouvrierId] || { heure_arrivee: '', heure_depart: '', statut: 'present', note: '' };
-
-  const handleRowChange = (ouvrierId, field) => (e) => {
-    setRows((prev) => ({
-      ...prev,
-      [ouvrierId]: { ...getRow(ouvrierId), [field]: e.target.value },
-    }));
-    setSaved((prev) => ({ ...prev, [ouvrierId]: false }));
-  };
-
-  const handleSave = async (ouvrierId) => {
-    setSaving((prev) => ({ ...prev, [ouvrierId]: true }));
+  const handleSave = async (oid) => {
+    setSaving((prev) => ({ ...prev, [oid]: true }));
     setError('');
-    const row = getRow(ouvrierId);
+    const row = getRow(oid);
     try {
       const res = await fetch(`/api/chantiers/${id}/pointage`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id_ouvrier: ouvrierId,
+          id_ouvrier: oid,
           date_pointage: date,
           heure_arrivee: row.heure_arrivee || null,
           heure_depart: row.heure_depart || null,
@@ -136,169 +109,120 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l\'enregistrement');
-      setSaved((prev) => ({ ...prev, [ouvrierId]: true }));
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’enregistrement');
+      setSaved((prev) => ({ ...prev, [oid]: true }));
       fetchPointages();
     } catch (err) {
       setError(err.message || 'Erreur inattendue');
     } finally {
-      setSaving((prev) => ({ ...prev, [ouvrierId]: false }));
+      setSaving((prev) => ({ ...prev, [oid]: false }));
     }
   };
 
-  const totalHeures = useMemo(() => {
-    return Object.values(pointages).reduce((sum, p) => sum + (parseFloat(p.heures_travaillees) || 0), 0);
-  }, [pointages]);
+  const totalHeures = useMemo(
+    () => Object.values(pointages).reduce((sum, p) => sum + (parseFloat(p.heures_travaillees) || 0), 0),
+    [pointages]
+  );
+  const presents = Object.values(pointages).filter((p) => p.statut === 'present' || p.statut === 'retard').length;
+
+  const btnJour = 'w-11 h-11 flex items-center justify-center rounded-lg border border-app-border-strong bg-app-surface text-app-muted hover:bg-app-hover hover:text-app-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent';
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-8">
-          <div>
-            <h1 className="text-4xl font-bold text-slate-900">Pointage</h1>
-            <p className="mt-2 text-slate-500">Enregistrez les présences et heures de travail.</p>
-          </div>
-          <button type="button" onClick={() => router.push(`/chantiers/${id}`)} className="inline-flex items-center gap-2 rounded-3xl bg-slate-100 px-5 py-3 text-slate-700 hover:bg-slate-200 transition">
-            <ArrowLeft className="w-4 h-4" /> Retour au chantier
-          </button>
+    <>
+      <EnTetePage titre="Pointage" description="Présences et heures de travail, ouvrier par ouvrier." />
+
+      <div className="rounded-xl border border-app-border bg-app-surface px-5 py-4 mb-5 flex flex-col sm:flex-row sm:items-center gap-4">
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setDate((d) => decalerJour(d, -1))} className={btnJour} aria-label="Jour précédent"><ChevronLeft className="w-5 h-5" /></button>
+          <label htmlFor="pt-date" className="sr-only">Date du pointage</label>
+          <input id="pt-date" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="input-neu h-11 w-auto" />
+          <button type="button" onClick={() => setDate((d) => decalerJour(d, 1))} className={btnJour} aria-label="Jour suivant"><ChevronRight className="w-5 h-5" /></button>
+          {date !== todayISO() && (
+            <button type="button" onClick={() => setDate(todayISO())} className="ml-1 text-[15px] font-semibold text-app-accent-text hover:underline">Aujourd’hui</button>
+          )}
         </div>
-
-        {/* Sélecteur de date */}
-        <div className="rounded-3xl bg-white p-5 shadow-sm border border-slate-200 mb-6 flex flex-col sm:flex-row items-start sm:items-center gap-4">
-          <label className="text-sm font-medium text-slate-700 shrink-0">Date du pointage :</label>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="rounded-3xl border border-slate-200 bg-slate-50 px-4 py-2 text-slate-900 outline-none focus:border-indigo-500"
-          />
-          <div className="ml-auto flex items-center gap-2 text-sm text-slate-600">
-            <Clock className="w-4 h-4 text-slate-400" />
-            <span>Total du jour : <span className="font-semibold text-slate-900">{totalHeures.toFixed(2)} h</span></span>
-          </div>
+        <div className="sm:ml-auto flex flex-wrap items-center gap-x-6 gap-y-1 text-[15px] text-app-muted">
+          <span>Présents : <span className="font-data font-medium text-app-text">{presents} / {equipe.length}</span></span>
+          <span className="inline-flex items-center gap-1.5"><Clock className="w-4 h-4 text-app-faint" aria-hidden="true" />Total : <span className="font-data font-medium text-app-text">{fmtHeures(totalHeures)}</span></span>
         </div>
+      </div>
 
-        {error && <div className="rounded-3xl bg-red-50 border border-red-200 p-4 text-red-700 mb-6">{error}</div>}
+      {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
 
-        {loading ? (
-          <div className="rounded-3xl bg-white p-8 shadow-sm border border-slate-200 text-center text-slate-600">Chargement de l'équipe...</div>
-        ) : equipe.length === 0 ? (
-          <div className="rounded-3xl bg-white p-12 shadow-sm border border-slate-200 text-center text-slate-600">
-            <p className="font-medium">Aucun ouvrier affecté à ce chantier.</p>
-            <button type="button" onClick={() => router.push(`/chantiers/${id}/equipe`)} className="mt-4 inline-flex items-center gap-2 rounded-3xl bg-indigo-600 px-5 py-3 text-white font-semibold hover:bg-indigo-700 transition">
-              Gérer l'équipe
-            </button>
+      {loading ? (
+        <Chargement texte="Chargement de l'équipe…" />
+      ) : equipe.length === 0 ? (
+        <EtatVide icone={Users} titre="Aucun ouvrier affecté" texte="Affectez d’abord des ouvriers à ce chantier pour pointer leurs heures."
+          action={<Link href={`/chantiers/${id}/equipe`} className="btn btn-primary">Gérer l’équipe</Link>} />
+      ) : (
+        <div className="rounded-xl bg-app-surface border border-app-border overflow-hidden">
+          <div className="hidden lg:grid grid-cols-[2fr_8rem_8rem_10rem_2fr_9rem] gap-4 px-5 py-3 bg-app-subtle border-b border-app-border text-[13px] font-semibold uppercase tracking-[0.06em] text-app-muted">
+            <span>Ouvrier</span><span>Arrivée</span><span>Départ</span><span>Statut</span><span>Note</span><span className="sr-only">Action</span>
           </div>
-        ) : (
-          <div className="rounded-[2rem] bg-white shadow-xl border border-slate-200 overflow-hidden">
-            {/* En-tête tableau */}
-            <div className="hidden lg:grid grid-cols-[2fr_1.2fr_1.2fr_1.5fr_2fr_auto] gap-4 px-6 py-4 bg-slate-50 border-b border-slate-200 text-xs font-semibold uppercase tracking-widest text-slate-500">
-              <span>Ouvrier</span>
-              <span>Arrivée</span>
-              <span>Départ</span>
-              <span>Statut</span>
-              <span>Note</span>
-              <span></span>
-            </div>
 
-            <div className="divide-y divide-slate-100">
-              {equipe.map((ouvrier) => {
-                const row = getRow(ouvrier.id_ouvrier);
-                const heures = calcHeures(row.heure_arrivee, row.heure_depart);
-                const isSaving = saving[ouvrier.id_ouvrier];
-                const isSaved = saved[ouvrier.id_ouvrier];
+          <ul className="divide-y divide-app-border">
+            {equipe.map((ouvrier) => {
+              const oid = ouvrier.id_ouvrier;
+              const row = getRow(oid);
+              const heures = calcHeures(row.heure_arrivee, row.heure_depart);
+              const isSaving = saving[oid];
+              const isSaved = saved[oid];
+              const pfx = `pt-${oid}`;
 
-                return (
-                  <div key={ouvrier.id_ouvrier} className="grid gap-4 lg:grid-cols-[2fr_1.2fr_1.2fr_1.5fr_2fr_auto] items-center px-6 py-5">
-                    {/* Ouvrier */}
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-sm shrink-0">
-                        {ouvrier.prenom?.charAt(0)}{ouvrier.nom?.charAt(0)}
-                      </div>
-                      <div>
-                        <p className="font-semibold text-slate-900 text-sm">{ouvrier.prenom} {ouvrier.nom}</p>
-                        {ouvrier.poste && <p className="text-xs text-slate-500">{ouvrier.poste}</p>}
-                        {heures && <p className="text-xs text-emerald-600 font-medium">{heures} h</p>}
-                      </div>
+              return (
+                <li key={oid} className="grid gap-3 lg:gap-4 grid-cols-2 lg:grid-cols-[2fr_8rem_8rem_10rem_2fr_9rem] items-end lg:items-center px-5 py-4">
+                  <div className="col-span-2 lg:col-span-1 flex items-center gap-3 min-w-0">
+                    <div aria-hidden="true" className="w-10 h-10 rounded-full bg-app-subtle border border-app-border flex items-center justify-center text-app-text font-semibold text-[13px] shrink-0">
+                      {ouvrier.prenom?.charAt(0)}{ouvrier.nom?.charAt(0)}
                     </div>
-
-                    {/* Heure arrivée */}
-                    <div>
-                      <label className="lg:hidden text-xs text-slate-500 mb-1 block">Arrivée</label>
-                      <input
-                        type="time"
-                        value={row.heure_arrivee}
-                        onChange={handleRowChange(ouvrier.id_ouvrier, 'heure_arrivee')}
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 text-sm outline-none focus:border-indigo-500"
-                      />
-                    </div>
-
-                    {/* Heure départ */}
-                    <div>
-                      <label className="lg:hidden text-xs text-slate-500 mb-1 block">Départ</label>
-                      <input
-                        type="time"
-                        value={row.heure_depart}
-                        onChange={handleRowChange(ouvrier.id_ouvrier, 'heure_depart')}
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 text-sm outline-none focus:border-indigo-500"
-                      />
-                    </div>
-
-                    {/* Statut */}
-                    <div>
-                      <label className="lg:hidden text-xs text-slate-500 mb-1 block">Statut</label>
-                      <select
-                        value={row.statut}
-                        onChange={handleRowChange(ouvrier.id_ouvrier, 'statut')}
-                        className={`w-full rounded-2xl border px-3 py-2 text-sm outline-none focus:border-indigo-500 ${STATUT_CLASSES[row.statut] || 'border-slate-200 bg-slate-50 text-slate-900'}`}
-                      >
-                        {Object.entries(STATUT_LABELS).map(([key, label]) => (
-                          <option key={key} value={key}>{label}</option>
-                        ))}
-                      </select>
-                    </div>
-
-                    {/* Note */}
-                    <div>
-                      <label className="lg:hidden text-xs text-slate-500 mb-1 block">Note</label>
-                      <input
-                        type="text"
-                        value={row.note}
-                        onChange={handleRowChange(ouvrier.id_ouvrier, 'note')}
-                        placeholder="Observation..."
-                        className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 text-sm outline-none focus:border-indigo-500"
-                      />
-                    </div>
-
-                    {/* Bouton */}
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => handleSave(ouvrier.id_ouvrier)}
-                        disabled={isSaving}
-                        className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition disabled:opacity-60 ${
-                          isSaved
-                            ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
-                            : 'bg-indigo-600 text-white shadow-md shadow-indigo-200 hover:bg-indigo-700'
-                        }`}
-                      >
-                        <Save className="w-4 h-4" />
-                        {isSaving ? '...' : isSaved ? 'Enregistré' : 'Enregistrer'}
-                      </button>
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-semibold text-app-text truncate">{ouvrier.prenom} {ouvrier.nom}</p>
+                      <p className="text-[13px] text-app-muted truncate">
+                        {ouvrier.role_chantier || ouvrier.poste || '—'}
+                        {heures && <span className="font-data text-app-text"> · {fmtHeures(heures)}</span>}
+                      </p>
                     </div>
                   </div>
-                );
-              })}
-            </div>
 
-            {/* Footer total */}
-            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 text-sm font-semibold text-slate-700">
-              <Clock className="w-4 h-4 text-slate-400" />
-              Total journée : <span className="text-slate-900">{totalHeures.toFixed(2)} heures travaillées</span>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+                  <div>
+                    <label htmlFor={`${pfx}-a`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Arrivée</label>
+                    <input id={`${pfx}-a`} type="time" value={row.heure_arrivee} onChange={handleRowChange(oid, 'heure_arrivee')} className="input-neu h-11 py-2" />
+                  </div>
+                  <div>
+                    <label htmlFor={`${pfx}-d`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Départ</label>
+                    <input id={`${pfx}-d`} type="time" value={row.heure_depart} onChange={handleRowChange(oid, 'heure_depart')} className="input-neu h-11 py-2" />
+                  </div>
+                  <div>
+                    <label htmlFor={`${pfx}-s`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Statut</label>
+                    <div className="relative">
+                      <span aria-hidden="true" className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full ${STATUTS[row.statut]?.point || 'bg-app-faint'}`} />
+                      <select id={`${pfx}-s`} value={row.statut} onChange={handleRowChange(oid, 'statut')} className="select-neu h-11 py-2 pl-8">
+                        {Object.entries(STATUTS).map(([key, s]) => <option key={key} value={key}>{s.label}</option>)}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor={`${pfx}-n`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Note</label>
+                    <input id={`${pfx}-n`} type="text" value={row.note} onChange={handleRowChange(oid, 'note')} placeholder="Observation" className="input-neu h-11 py-2" />
+                  </div>
+                  <div className="col-span-2 lg:col-span-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSave(oid)}
+                      disabled={isSaving}
+                      className={`btn w-full h-11 ${isSaved ? 'btn-soft text-app-success' : 'btn-primary'}`}
+                      aria-label={`Enregistrer le pointage de ${ouvrier.prenom} ${ouvrier.nom}`}
+                    >
+                      {isSaved ? <Check className="w-4 h-4" aria-hidden="true" /> : <Save className="w-4 h-4" aria-hidden="true" />}
+                      {isSaving ? 'Envoi…' : isSaved ? 'Enregistré' : 'Enregistrer'}
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }

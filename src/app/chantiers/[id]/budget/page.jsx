@@ -1,9 +1,9 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
-import { ArrowLeft, Wallet, TrendingDown, PiggyBank, Plus, Tag, Clock, Check, X } from 'lucide-react';
+import { use, useCallback, useEffect, useState } from 'react';
+import { Wallet, Plus, Check, X, Receipt } from 'lucide-react';
+import Modal from '../../../components/Modal';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi } from '../../../components/app/AppKit';
 
 const CATEGORIE_LABELS = {
   materiaux: 'Matériaux',
@@ -14,48 +14,24 @@ const CATEGORIE_LABELS = {
   autre: 'Autre',
 };
 
-const CATEGORIE_CLASSES = {
-  materiaux: 'bg-blue-100 text-blue-700 border-blue-200',
-  main_oeuvre: 'bg-purple-100 text-purple-700 border-purple-200',
-  location: 'bg-orange-100 text-orange-700 border-orange-200',
-  sous_traitance: 'bg-cyan-100 text-cyan-700 border-cyan-200',
-  transport: 'bg-yellow-100 text-yellow-700 border-yellow-200',
-  autre: 'bg-slate-100 text-slate-700 border-slate-200',
+// Statuts de dépense, aux couleurs communes de StatutBadge
+const STATUTS_DEPENSE = {
+  en_attente: { label: 'En attente', cls: 'bg-[var(--st-attente-bg)] text-[var(--st-attente-fg)]' },
+  validee:    { label: 'Validée',    cls: 'bg-[var(--st-ok-bg)] text-[var(--st-ok-fg)]' },
+  rejetee:    { label: 'Rejetée',    cls: 'bg-[var(--st-alerte-bg)] text-[var(--st-alerte-fg)]' },
 };
 
-const STATUT_CLASSES = {
-  en_attente: 'bg-yellow-100 text-yellow-700 border-yellow-200',
-  validee: 'bg-emerald-100 text-emerald-700 border-emerald-200',
-  rejetee: 'bg-red-100 text-red-700 border-red-200',
-};
-
-const STATUT_LABELS = {
-  en_attente: 'En attente',
-  validee: 'Validée',
-  rejetee: 'Rejetée',
-};
+const DEVISES = ['XOF', 'EUR', 'USD'];
 
 function formatMontant(montant, devise = 'XOF') {
-  return `${parseFloat(montant).toLocaleString('fr-FR')} ${devise}`;
+  return `${Math.round(parseFloat(montant) || 0).toLocaleString('fr-FR')} ${devise}`;
 }
 
-function getBarreColor(pct) {
-  if (pct >= 90) return 'bg-red-500';
-  if (pct >= 70) return 'bg-orange-500';
-  return 'bg-emerald-500';
-}
-
-function getBarreColorText(pct) {
-  if (pct >= 90) return 'text-red-600';
-  if (pct >= 70) return 'text-orange-600';
-  return 'text-emerald-600';
-}
+const aujourdhui = () => new Date().toISOString().slice(0, 10);
+const DEPENSE_VIDE = () => ({ libelle: '', montant: '', date_depense: aujourdhui(), categorie: 'materiaux', fournisseur: '', notes: '' });
 
 export default function ChantierBudgetPage({ params: paramsPromise }) {
-  const params = use(paramsPromise);
-  const id = params.id;
-  const router = useRouter();
-  const { status } = useSession();
+  const { id } = use(paramsPromise);
 
   const [synthese, setSynthese] = useState(null);
   const [depenses, setDepenses] = useState([]);
@@ -63,39 +39,18 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
   const [error, setError] = useState('');
   const [categorieFiltree, setCategorieFiltree] = useState('');
 
-  // Formulaire budget
+  const [showBudget, setShowBudget] = useState(false);
   const [budgetForm, setBudgetForm] = useState({ budget_total: '', devise: 'XOF' });
+  const [budgetError, setBudgetError] = useState('');
   const [savingBudget, setSavingBudget] = useState(false);
 
-  // Formulaire dépense
-  const [depenseForm, setDepenseForm] = useState({
-    libelle: '',
-    montant: '',
-    date_depense: new Date().toISOString().slice(0, 10),
-    categorie: 'materiaux',
-    fournisseur: '',
-    notes: '',
-  });
-  const [savingDepense, setSavingDepense] = useState(false);
+  const [showDepense, setShowDepense] = useState(false);
+  const [depenseForm, setDepenseForm] = useState(DEPENSE_VIDE);
   const [depenseError, setDepenseError] = useState('');
+  const [savingDepense, setSavingDepense] = useState(false);
   const [validatingId, setValidatingId] = useState(null);
 
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (status === 'unauthenticated') { router.push('/'); return; }
-    if (status === 'authenticated') {
-      fetchSynthese();
-      fetchDepenses();
-    }
-  }, [status, id]);
-
-  useEffect(() => {
-    if (status === 'authenticated') fetchDepenses();
-  }, [categorieFiltree]);
-
-  const fetchSynthese = async () => {
-    setLoading(true);
-    setError('');
+  const fetchSynthese = useCallback(async () => {
     try {
       const res = await fetch(`/api/chantiers/${id}/budget`);
       const json = await res.json();
@@ -106,38 +61,46 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [id]);
 
-  const fetchDepenses = async () => {
+  const fetchDepenses = useCallback(async () => {
     try {
-      const params = new URLSearchParams({ limit: '50' });
-      if (categorieFiltree) params.set('categorie', categorieFiltree);
-      const res = await fetch(`/api/chantiers/${id}/depenses?${params.toString()}`);
+      const p = new URLSearchParams({ limit: '50' });
+      if (categorieFiltree) p.set('categorie', categorieFiltree);
+      const res = await fetch(`/api/chantiers/${id}/depenses?${p.toString()}`);
       const json = await res.json();
       if (res.ok && json.success) setDepenses(json.data || []);
     } catch {
-      // non-bloquant
+      // non bloquant
     }
+  }, [id, categorieFiltree]);
+
+  useEffect(() => { fetchSynthese(); }, [fetchSynthese]);
+  useEffect(() => { fetchDepenses(); }, [fetchDepenses]);
+
+  const ouvrirBudget = () => {
+    setBudgetForm(synthese ? { budget_total: synthese.budget_total, devise: synthese.devise } : { budget_total: '', devise: 'XOF' });
+    setBudgetError('');
+    setShowBudget(true);
   };
 
   const handleBudgetSubmit = async (e) => {
     e.preventDefault();
     if (!budgetForm.budget_total) return;
     setSavingBudget(true);
-    setError('');
+    setBudgetError('');
     try {
-      const method = synthese ? 'PUT' : 'POST';
       const res = await fetch(`/api/chantiers/${id}/budget`, {
-        method,
+        method: synthese ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(budgetForm),
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
-      setBudgetForm({ budget_total: '', devise: 'XOF' });
+      setShowBudget(false);
       fetchSynthese();
     } catch (err) {
-      setError(err.message || 'Erreur inattendue');
+      setBudgetError(err.message || 'Erreur inattendue');
     } finally {
       setSavingBudget(false);
     }
@@ -155,14 +118,7 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
-      setDepenseForm({
-        libelle: '',
-        montant: '',
-        date_depense: new Date().toISOString().slice(0, 10),
-        categorie: 'materiaux',
-        fournisseur: '',
-        notes: '',
-      });
+      setShowDepense(false);
       fetchDepenses();
       fetchSynthese();
     } catch (err) {
@@ -174,6 +130,7 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
 
   const handleValiderDepense = async (idDepense, statut) => {
     setValidatingId(idDepense);
+    setError('');
     try {
       const res = await fetch(`/api/chantiers/${id}/depenses`, {
         method: 'PUT',
@@ -181,336 +138,178 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
         body: JSON.stringify({ id_depense: idDepense, statut }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Mise à jour impossible');
       fetchDepenses();
       fetchSynthese();
-    } catch {
-      // non-bloquant
+    } catch (err) {
+      setError(err.message);
     } finally {
       setValidatingId(null);
     }
   };
 
+  const setD = (champ) => (e) => setDepenseForm((p) => ({ ...p, [champ]: e.target.value }));
+
   const pct = synthese?.pourcentage_consomme ?? 0;
   const devise = synthese?.devise ?? 'XOF';
+  const depasse = synthese && synthese.reste < 0;
+
+  if (loading) return <Chargement texte="Chargement du budget…" />;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-6 sm:py-8">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-8">
-          <div>
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900">Budget & Dépenses</h1>
-            <p className="mt-2 text-slate-500">Suivez les dépenses et l'avancement budgétaire du chantier.</p>
-          </div>
-          <button type="button" onClick={() => router.push(`/chantiers/${id}`)} className="inline-flex items-center gap-2 rounded-3xl bg-slate-100 px-5 py-3 text-slate-700 hover:bg-slate-200 transition">
-            <ArrowLeft className="w-4 h-4" /> Retour au chantier
+    <>
+      <EnTetePage
+        titre="Budget et dépenses"
+        description="Le budget du chantier et chaque dépense, validée ou en attente."
+        actions={<>
+          {synthese && <button type="button" onClick={ouvrirBudget} className="btn btn-soft">Modifier le budget</button>}
+          <button type="button" onClick={() => { setDepenseForm(DEPENSE_VIDE()); setDepenseError(''); setShowDepense(true); }} className="btn btn-primary">
+            <Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle dépense
           </button>
+        </>}
+      />
+
+      {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
+
+      {error && !synthese ? null : !synthese ? (
+        <div className="mb-6">
+          <EtatVide icone={Wallet} titre="Aucun budget défini" texte="Fixez le budget du chantier pour suivre sa consommation au fil des dépenses."
+            action={<button type="button" onClick={ouvrirBudget} className="btn btn-primary">Définir le budget</button>} />
+        </div>
+      ) : (
+        <>
+          <GrilleKpi>
+            <Kpi label="Budget total" valeur={formatMontant(synthese.budget_total, devise)} />
+            <Kpi label="Dépensé (validé)" valeur={formatMontant(synthese.total_depense_validee, devise)} sous={`${pct} % du budget`} />
+            <Kpi label="En attente de validation" valeur={formatMontant(synthese.total_depense_en_attente, devise)} />
+            <Kpi label="Reste disponible" valeur={formatMontant(synthese.reste, devise)} ton={depasse ? 'alerte' : 'neutre'} />
+          </GrilleKpi>
+
+          <div className="rounded-xl bg-app-surface border border-app-border px-5 py-4 mb-6">
+            <div className="flex items-baseline justify-between mb-2 text-[15px]">
+              <span className="font-semibold text-app-text">Consommation du budget</span>
+              <span className={`font-data font-medium ${depasse ? 'text-app-danger' : 'text-app-text'}`}>{pct} %</span>
+            </div>
+            <div className="h-3 w-full rounded-full bg-app-subtle border border-app-border overflow-hidden"
+              role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(pct, 100)} aria-label="Consommation du budget">
+              <div className={`h-full ${depasse ? 'bg-app-danger' : 'bg-app-accent'}`} style={{ width: `${Math.min(pct, 100)}%` }} />
+            </div>
+            {depasse && (
+              <p className="mt-2 text-[15px] font-semibold text-app-danger">Dépassement de {formatMontant(Math.abs(synthese.reste), devise)}</p>
+            )}
+          </div>
+        </>
+      )}
+
+      <section className="rounded-xl bg-app-surface border border-app-border">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-5 py-4 border-b border-app-border">
+          <h3 className="text-lg font-semibold text-app-text flex items-center gap-2">
+            Dépenses <span className="font-data text-sm font-normal text-app-faint">{depenses.length}</span>
+          </h3>
+          <div className="flex items-center gap-3">
+            <label htmlFor="b-filtre" className="text-[15px] text-app-muted">Catégorie</label>
+            <select id="b-filtre" value={categorieFiltree} onChange={(e) => setCategorieFiltree(e.target.value)} className="select-neu h-10 py-2 w-48">
+              <option value="">Toutes</option>
+              {Object.entries(CATEGORIE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
         </div>
 
-        {error && <div className="rounded-3xl bg-red-50 border border-red-200 p-4 text-red-700 mb-6">{error}</div>}
-
-        {loading ? (
-          <div className="rounded-3xl bg-white p-8 shadow-sm border border-slate-200 text-center text-slate-600">Chargement...</div>
+        {depenses.length === 0 ? (
+          <div className="px-5 py-12 text-center">
+            <Receipt className="w-9 h-9 text-app-faint mx-auto mb-2" aria-hidden="true" />
+            <p className="text-[15px] text-app-muted">Aucune dépense enregistrée.</p>
+          </div>
         ) : (
-          <>
-            {/* Pas de budget défini */}
-            {!synthese ? (
-              <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200 mb-8">
-                <div className="flex items-center gap-3 mb-6">
-                  <div className="rounded-3xl bg-indigo-600 p-3 text-white shadow-md">
-                    <Wallet className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-semibold text-slate-900">Définir le budget</h2>
-                    <p className="text-sm text-slate-500">Aucun budget n'a encore été défini pour ce chantier.</p>
-                  </div>
-                </div>
-                <form onSubmit={handleBudgetSubmit} className="flex flex-col sm:flex-row gap-4 max-w-lg">
-                  <label className="flex-1 space-y-2">
-                    <span className="text-sm font-medium text-slate-700">Budget total *</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={budgetForm.budget_total}
-                      onChange={(e) => setBudgetForm((p) => ({ ...p, budget_total: e.target.value }))}
-                      placeholder="Ex : 5000000"
-                      className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500"
-                      required
-                    />
-                  </label>
-                  <label className="space-y-2">
-                    <span className="text-sm font-medium text-slate-700">Devise</span>
-                    <select value={budgetForm.devise} onChange={(e) => setBudgetForm((p) => ({ ...p, devise: e.target.value }))} className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500">
-                      <option value="XOF">XOF</option>
-                      <option value="EUR">EUR</option>
-                      <option value="USD">USD</option>
-                    </select>
-                  </label>
-                  <div className="flex items-end">
-                    <button type="submit" disabled={savingBudget} className="rounded-3xl bg-indigo-600 px-6 py-3 text-white font-semibold hover:bg-indigo-700 transition disabled:opacity-60">
-                      {savingBudget ? 'Enregistrement...' : 'Définir'}
-                    </button>
-                  </div>
-                </form>
-              </div>
-            ) : (
-              <>
-                {/* Cards de synthèse */}
-                <div className="grid gap-4 grid-cols-2 lg:grid-cols-4 mb-6 sm:mb-8">
-                  <div className="rounded-[2rem] bg-white p-6 shadow-xl border border-slate-200">
-                    <div className="flex items-center gap-3 mb-3">
-                      <div className="rounded-2xl bg-emerald-100 p-2.5 text-emerald-700"><Wallet className="w-5 h-5" /></div>
-                      <span className="text-sm font-medium text-slate-500">Budget total</span>
+          <ul className="divide-y divide-app-border">
+            {depenses.map((d) => {
+              const st = STATUTS_DEPENSE[d.statut];
+              return (
+                <li key={d.id_depense} className="flex flex-col sm:flex-row sm:items-center gap-3 px-5 py-4">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-[15px] font-semibold text-app-text">{d.libelle}</p>
+                      {st && <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${st.cls}`}>{st.label}</span>}
                     </div>
-                    <p className="text-2xl font-bold text-slate-900">{formatMontant(synthese.budget_total, devise)}</p>
+                    <p className="mt-1 text-[13px] text-app-muted">
+                      {CATEGORIE_LABELS[d.categorie] || d.categorie}
+                      {' · '}{d.date_depense ? new Date(d.date_depense).toLocaleDateString('fr-FR') : '—'}
+                      {d.fournisseur ? ` · ${d.fournisseur}` : ''}
+                      {d.notes ? ` · ${d.notes}` : ''}
+                    </p>
                   </div>
-                  <div className="rounded-[2rem] bg-white p-6 shadow-xl border border-slate-200">
-                    <div className="flex items-center gap-3 mb-3">
-                      <div className="rounded-2xl bg-orange-100 p-2.5 text-orange-700"><TrendingDown className="w-5 h-5" /></div>
-                      <span className="text-sm font-medium text-slate-500">Dépensé (validé)</span>
-                    </div>
-                    <p className="text-2xl font-bold text-slate-900">{formatMontant(synthese.total_depense_validee, devise)}</p>
-                    <p className={`text-sm font-semibold mt-1 ${getBarreColorText(pct)}`}>{pct}% du budget</p>
-                  </div>
-                  <div className="rounded-[2rem] bg-white p-6 shadow-xl border border-yellow-200 bg-yellow-50">
-                    <div className="flex items-center gap-3 mb-3">
-                      <div className="rounded-2xl bg-yellow-100 p-2.5 text-yellow-700"><Clock className="w-5 h-5" /></div>
-                      <span className="text-sm font-medium text-yellow-700">En attente</span>
-                    </div>
-                    <p className="text-2xl font-bold text-yellow-800">{formatMontant(synthese.total_depense_en_attente, devise)}</p>
-                    {synthese.total_depense_en_attente > 0 && (
-                      <p className="text-xs font-medium text-yellow-600 mt-1">À valider ou rejeter</p>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <p className="font-data text-[17px] font-medium text-app-text whitespace-nowrap">{formatMontant(d.montant, devise)}</p>
+                    {d.statut === 'en_attente' && (
+                      <div className="flex gap-2">
+                        <button type="button" disabled={validatingId === d.id_depense} onClick={() => handleValiderDepense(d.id_depense, 'validee')} className="btn btn-soft h-10 px-3 text-app-success">
+                          <Check className="w-4 h-4" aria-hidden="true" /> Valider
+                        </button>
+                        <button type="button" disabled={validatingId === d.id_depense} onClick={() => handleValiderDepense(d.id_depense, 'rejetee')} className="btn btn-soft h-10 px-3 text-app-danger">
+                          <X className="w-4 h-4" aria-hidden="true" /> Rejeter
+                        </button>
+                      </div>
                     )}
                   </div>
-                  <div className="rounded-[2rem] bg-white p-6 shadow-xl border border-slate-200">
-                    <div className="flex items-center gap-3 mb-3">
-                      <div className="rounded-2xl bg-blue-100 p-2.5 text-blue-700"><PiggyBank className="w-5 h-5" /></div>
-                      <span className="text-sm font-medium text-slate-500">Reste disponible</span>
-                    </div>
-                    <p className={`text-2xl font-bold ${synthese.reste < 0 ? 'text-red-600' : 'text-slate-900'}`}>
-                      {formatMontant(synthese.reste, devise)}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Barre de progression budgétaire */}
-                <div className="rounded-[2rem] bg-white p-6 shadow-xl border border-slate-200 mb-8">
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-sm font-semibold text-slate-700">Consommation budgétaire</span>
-                    <div className="flex items-center gap-3">
-                      <span className={`text-sm font-bold ${getBarreColorText(pct)}`}>{pct}%</span>
-                      <button
-                        type="button"
-                        onClick={() => { setBudgetForm({ budget_total: synthese.budget_total, devise: synthese.devise }); }}
-                        className="text-xs text-indigo-600 hover:underline"
-                      >
-                        Modifier le budget
-                      </button>
-                    </div>
-                  </div>
-                  <div className="h-5 w-full rounded-full bg-slate-100 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all ${getBarreColor(pct)}`}
-                      style={{ width: `${Math.min(pct, 100)}%` }}
-                    />
-                  </div>
-                  {synthese.reste < 0 && (
-                    <p className="mt-2 text-sm text-red-600 font-medium">
-                      ⚠ Dépassement de budget : {formatMontant(Math.abs(synthese.reste), devise)}
-                    </p>
-                  )}
-
-                  {/* Formulaire de modification budget */}
-                  {budgetForm.budget_total !== '' && (
-                    <form onSubmit={handleBudgetSubmit} className="mt-4 flex flex-col sm:flex-row gap-4 max-w-lg">
-                      <label className="flex-1 space-y-1">
-                        <span className="text-xs font-medium text-slate-600">Nouveau budget total</span>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={budgetForm.budget_total}
-                          onChange={(e) => setBudgetForm((p) => ({ ...p, budget_total: e.target.value }))}
-                          className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-slate-900 outline-none focus:border-indigo-500 text-sm"
-                          required
-                        />
-                      </label>
-                      <div className="flex items-end gap-2">
-                        <button type="submit" disabled={savingBudget} className="rounded-3xl bg-indigo-600 px-5 py-2.5 text-white text-sm font-semibold hover:bg-indigo-700 transition disabled:opacity-60">
-                          {savingBudget ? '...' : 'Enregistrer'}
-                        </button>
-                        <button type="button" onClick={() => setBudgetForm({ budget_total: '', devise: 'XOF' })} className="rounded-3xl border border-slate-200 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-100 transition">
-                          Annuler
-                        </button>
-                      </div>
-                    </form>
-                  )}
-                </div>
-              </>
-            )}
-
-            {/* Ajouter une dépense */}
-            <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200 mb-8">
-              <div className="flex items-center gap-3 mb-6">
-                <div className="rounded-3xl bg-indigo-600 p-3 text-white shadow-md">
-                  <Plus className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-semibold text-slate-900">Ajouter une dépense</h2>
-                  <p className="text-sm text-slate-500">Enregistrez une dépense liée à ce chantier.</p>
-                </div>
-              </div>
-              {depenseError && <div className="rounded-3xl bg-red-50 border border-red-200 p-4 text-red-700 mb-4">{depenseError}</div>}
-              <form onSubmit={handleDepenseSubmit} className="grid gap-5">
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                  <label className="space-y-2 lg:col-span-2">
-                    <span className="text-sm font-medium text-slate-700">Libellé *</span>
-                    <input
-                      value={depenseForm.libelle}
-                      onChange={(e) => setDepenseForm((p) => ({ ...p, libelle: e.target.value }))}
-                      placeholder="Ex : Achat ciment 50 sacs"
-                      className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500"
-                      required
-                    />
-                  </label>
-                  <label className="space-y-2">
-                    <span className="text-sm font-medium text-slate-700">Montant *</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min="0"
-                      value={depenseForm.montant}
-                      onChange={(e) => setDepenseForm((p) => ({ ...p, montant: e.target.value }))}
-                      className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500"
-                      required
-                    />
-                  </label>
-                </div>
-                <div className="grid gap-5 sm:grid-cols-3">
-                  <label className="space-y-2">
-                    <span className="text-sm font-medium text-slate-700">Date *</span>
-                    <input
-                      type="date"
-                      value={depenseForm.date_depense}
-                      onChange={(e) => setDepenseForm((p) => ({ ...p, date_depense: e.target.value }))}
-                      className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500"
-                      required
-                    />
-                  </label>
-                  <label className="space-y-2">
-                    <span className="text-sm font-medium text-slate-700">Catégorie *</span>
-                    <select
-                      value={depenseForm.categorie}
-                      onChange={(e) => setDepenseForm((p) => ({ ...p, categorie: e.target.value }))}
-                      className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500"
-                    >
-                      {Object.entries(CATEGORIE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                    </select>
-                  </label>
-                  <label className="space-y-2">
-                    <span className="text-sm font-medium text-slate-700">Fournisseur</span>
-                    <input
-                      value={depenseForm.fournisseur}
-                      onChange={(e) => setDepenseForm((p) => ({ ...p, fournisseur: e.target.value }))}
-                      className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500"
-                    />
-                  </label>
-                </div>
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-slate-700">Notes</span>
-                  <input
-                    value={depenseForm.notes}
-                    onChange={(e) => setDepenseForm((p) => ({ ...p, notes: e.target.value }))}
-                    className="w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500"
-                  />
-                </label>
-                <div className="flex justify-end">
-                  <button type="submit" disabled={savingDepense} className="inline-flex items-center gap-2 rounded-3xl bg-indigo-600 px-6 py-3 text-white font-semibold shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition disabled:opacity-60">
-                    <Plus className="w-4 h-4" />{savingDepense ? 'Ajout...' : 'Ajouter la dépense'}
-                  </button>
-                </div>
-              </form>
-            </div>
-
-            {/* Liste des dépenses */}
-            <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-                <div className="flex items-center gap-3">
-                  <div className="rounded-3xl bg-slate-100 p-3 text-slate-700">
-                    <Tag className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-semibold text-slate-900">Dépenses</h2>
-                    <p className="text-sm text-slate-500">{depenses.length} dépense{depenses.length !== 1 ? 's' : ''}</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <label className="text-sm font-medium text-slate-600">Catégorie</label>
-                  <select
-                    value={categorieFiltree}
-                    onChange={(e) => setCategorieFiltree(e.target.value)}
-                    className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 outline-none text-sm"
-                  >
-                    <option value="">Toutes</option>
-                    {Object.entries(CATEGORIE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                  </select>
-                </div>
-              </div>
-
-              {depenses.length === 0 ? (
-                <div className="rounded-3xl bg-slate-50 p-8 text-center text-slate-600">Aucune dépense enregistrée.</div>
-              ) : (
-                <div className="space-y-3">
-                  {depenses.map((d) => (
-                    <div key={d.id_depense} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-3xl border border-slate-200 bg-slate-50 px-5 py-4">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap mb-1">
-                          <p className="font-semibold text-slate-900 truncate">{d.libelle}</p>
-                          <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${CATEGORIE_CLASSES[d.categorie] || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
-                            {CATEGORIE_LABELS[d.categorie] || d.categorie}
-                          </span>
-                          <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUT_CLASSES[d.statut] || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
-                            {STATUT_LABELS[d.statut] || d.statut}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-500">
-                          {d.date_depense?.slice(0, 10)}
-                          {d.fournisseur ? ` · ${d.fournisseur}` : ''}
-                          {d.notes ? ` · ${d.notes}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <p className="text-lg font-bold text-slate-900">{formatMontant(d.montant, devise)}</p>
-                        {d.statut === 'en_attente' && (
-                          <div className="flex gap-2">
-                            <button
-                              type="button"
-                              disabled={validatingId === d.id_depense}
-                              onClick={() => handleValiderDepense(d.id_depense, 'validee')}
-                              className="inline-flex items-center gap-1 rounded-2xl bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-200 transition disabled:opacity-50"
-                            >
-                              <Check className="w-3.5 h-3.5" /> Valider
-                            </button>
-                            <button
-                              type="button"
-                              disabled={validatingId === d.id_depense}
-                              onClick={() => handleValiderDepense(d.id_depense, 'rejetee')}
-                              className="inline-flex items-center gap-1 rounded-2xl bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-200 transition disabled:opacity-50"
-                            >
-                              <X className="w-3.5 h-3.5" /> Rejeter
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
+                </li>
+              );
+            })}
+          </ul>
         )}
-      </div>
-    </div>
+      </section>
+
+      <Modal isOpen={showBudget} onClose={() => setShowBudget(false)} title={synthese ? 'Modifier le budget' : 'Définir le budget'} size="sm">
+        <form onSubmit={handleBudgetSubmit} className="space-y-4">
+          <Alerte>{budgetError}</Alerte>
+          <div className="grid grid-cols-[1fr_7rem] gap-3">
+            <Champ label="Budget total *" htmlFor="b-total">
+              <input id="b-total" type="number" step="0.01" min="0" value={budgetForm.budget_total} autoFocus
+                onChange={(e) => setBudgetForm((p) => ({ ...p, budget_total: e.target.value }))} placeholder="Ex. : 5000000" className="input-neu" required />
+            </Champ>
+            <Champ label="Devise" htmlFor="b-devise">
+              <select id="b-devise" value={budgetForm.devise} onChange={(e) => setBudgetForm((p) => ({ ...p, devise: e.target.value }))} className="select-neu">
+                {DEVISES.map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+            </Champ>
+          </div>
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={() => setShowBudget(false)} className="btn btn-soft">Annuler</button>
+            <button type="submit" disabled={savingBudget} className="btn btn-primary">{savingBudget ? 'Enregistrement…' : 'Enregistrer'}</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal isOpen={showDepense} onClose={() => setShowDepense(false)} title="Nouvelle dépense">
+        <form onSubmit={handleDepenseSubmit} className="space-y-4">
+          <Alerte>{depenseError}</Alerte>
+          <Champ label="Libellé *" htmlFor="d-libelle">
+            <input id="d-libelle" value={depenseForm.libelle} onChange={setD('libelle')} placeholder="Ex. : 50 sacs de ciment" className="input-neu" required autoFocus />
+          </Champ>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Champ label={`Montant (${devise}) *`} htmlFor="d-montant">
+              <input id="d-montant" type="number" step="0.01" min="0" value={depenseForm.montant} onChange={setD('montant')} className="input-neu" required />
+            </Champ>
+            <Champ label="Date *" htmlFor="d-date">
+              <input id="d-date" type="date" value={depenseForm.date_depense} onChange={setD('date_depense')} className="input-neu" required />
+            </Champ>
+            <Champ label="Catégorie *" htmlFor="d-cat">
+              <select id="d-cat" value={depenseForm.categorie} onChange={setD('categorie')} className="select-neu">
+                {Object.entries(CATEGORIE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </Champ>
+            <Champ label="Fournisseur" htmlFor="d-fourn">
+              <input id="d-fourn" value={depenseForm.fournisseur} onChange={setD('fournisseur')} className="input-neu" />
+            </Champ>
+          </div>
+          <Champ label="Notes" htmlFor="d-notes">
+            <input id="d-notes" value={depenseForm.notes} onChange={setD('notes')} className="input-neu" placeholder="Facultatif" />
+          </Champ>
+          <div className="flex justify-end gap-3 pt-2">
+            <button type="button" onClick={() => setShowDepense(false)} className="btn btn-soft">Annuler</button>
+            <button type="submit" disabled={savingDepense} className="btn btn-primary">{savingDepense ? 'Ajout…' : 'Ajouter la dépense'}</button>
+          </div>
+        </form>
+      </Modal>
+    </>
   );
 }

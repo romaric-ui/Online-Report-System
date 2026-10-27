@@ -1,22 +1,11 @@
 'use client';
 
 import { use, useEffect, useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
-import {
-  ArrowLeft, FileBarChart, Download, Clock,
-  Users, Wallet, ShieldCheck, Camera, Activity, Calendar, Loader2,
-} from 'lucide-react';
+import { FileBarChart, Download, Clock, Users, ShieldCheck, AlertTriangle, Loader2 } from 'lucide-react';
+import StatutBadge from '../../../components/StatutBadge';
+import { Alerte, Champ, EnTetePage, EtatVide, GrilleKpi, Kpi, Panneau, Progression } from '../../../components/app/AppKit';
 
 const STATUT_LABELS  = { planifie:'Planifié', en_cours:'En cours', en_pause:'En pause', termine:'Terminé', annule:'Annulé' };
-const STATUT_CLASSES = {
-  planifie: 'bg-blue-100 text-blue-700', en_cours: 'bg-emerald-100 text-emerald-700',
-  en_pause: 'bg-yellow-100 text-yellow-700', termine: 'bg-slate-100 text-slate-600', annule: 'bg-red-100 text-red-600',
-};
-const TACHE_STATUT_CLASSES = {
-  a_faire: 'bg-slate-100 text-slate-600', en_cours: 'bg-blue-100 text-blue-700',
-  en_attente: 'bg-yellow-100 text-yellow-700', termine: 'bg-emerald-100 text-emerald-700',
-};
 const TACHE_STATUT_LABELS = { a_faire:'À faire', en_cours:'En cours', en_attente:'En attente', termine:'Terminé' };
 
 function fmtCurrency(n) {
@@ -26,12 +15,6 @@ function fmtCurrency(n) {
 function fmtDate(d) {
   if (!d) return '—';
   return new Date(d).toLocaleDateString('fr-FR');
-}
-function progressColor(v) {
-  if (v >= 75) return 'bg-emerald-500';
-  if (v >= 40) return 'bg-blue-500';
-  if (v >= 15) return 'bg-yellow-500';
-  return 'bg-red-500';
 }
 function hexToRgb(hex) {
   const h = (hex || '#2563eb').replace('#', '');
@@ -219,36 +202,46 @@ async function genererPDF(data, dateDebut, dateFin, branding, sections) {
   doc.save(`rapport_${slug}_${dateDebut}_${dateFin}.pdf`);
 }
 
+const PERIODES = [
+  { label: '7 derniers jours', days: 7 },
+  { label: '30 derniers jours', days: 30 },
+  { label: 'Ce mois', month: true },
+  { label: '3 derniers mois', days: 90 },
+];
+
+const SECTIONS = [
+  { key: 'journal', label: 'Journal' },
+  { key: 'taches', label: 'Tâches' },
+  { key: 'equipe', label: 'Équipe' },
+  { key: 'budget', label: 'Budget' },
+  { key: 'securite', label: 'Sécurité HSE' },
+];
+
+const isoJour = (d) => d.toISOString().split('T')[0];
+
 export default function RapportAutoPage({ params: paramsPromise }) {
-  const params = use(paramsPromise);
-  const id = params.id;
-  const router = useRouter();
-  const { status } = useSession();
+  const { id } = use(paramsPromise);
 
-  const today    = new Date().toISOString().split('T')[0];
-  const il7jours = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
-
-  const [dateDebut, setDateDebut] = useState(il7jours);
-  const [dateFin, setDateFin]     = useState(today);
+  const [dateDebut, setDateDebut] = useState(() => isoJour(new Date(Date.now() - 7 * 86400000)));
+  const [dateFin, setDateFin]     = useState(() => isoJour(new Date()));
   const [data, setData]           = useState(null);
   const [loading, setLoading]     = useState(false);
   const [error, setError]         = useState('');
   const [pdfLoading, setPdfLoading] = useState(false);
+  // La couleur de l'entreprise ne sert qu'au PDF : l'écran garde les couleurs de l'app
   const [branding, setBranding]   = useState({ couleur_principale: '#2563eb', nom: '', logo_url: '', pied_page_rapport: '' });
   const [sections, setSections]   = useState({ journal: true, taches: true, equipe: true, budget: true, securite: true });
 
   useEffect(() => {
-    if (status === 'unauthenticated') router.push('/');
-    if (status === 'authenticated') {
-      fetch('/api/parametres')
-        .then(r => r.json())
-        .then(json => { if (json.success && json.data) setBranding(json.data); })
-        .catch(() => {});
-    }
-  }, [status]);
+    fetch('/api/parametres')
+      .then((r) => r.json())
+      .then((json) => { if (json.success && json.data) setBranding(json.data); })
+      .catch(() => {});
+  }, []);
 
   const fetchData = useCallback(async () => {
     if (!dateDebut || !dateFin) return;
+    if (dateDebut > dateFin) { setError('La date de début doit précéder la date de fin.'); return; }
     setLoading(true); setError(''); setData(null);
     try {
       const res  = await fetch(`/api/chantiers/${id}/rapport-auto?dateDebut=${dateDebut}&dateFin=${dateFin}`);
@@ -273,315 +266,213 @@ export default function RapportAutoPage({ params: paramsPromise }) {
   const setRaccourci = (days, month = false) => {
     const fin = new Date();
     const debut = month ? new Date(fin.getFullYear(), fin.getMonth(), 1) : new Date(Date.now() - days * 86400000);
-    setDateDebut(debut.toISOString().split('T')[0]);
-    setDateFin(fin.toISOString().split('T')[0]);
+    setDateDebut(isoJour(debut));
+    setDateFin(isoJour(fin));
   };
 
-  return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-5xl mx-auto px-6">
+  const journal = data ? (data.journal || data.journal_semaine || []) : [];
+  const photos = data ? (data.photos || data.photos_recentes || []) : [];
+  const progression = data ? Math.round(parseFloat(data.chantier.progression) || 0) : 0;
+  const nbIncidents = data?.securite?.incidents?.length ?? 0;
+  const scoreHse = data?.securite?.score_hse_moyen ?? null;
 
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-8">
-          <div>
-            <h1 className="text-4xl font-bold text-slate-900">Rapport automatique</h1>
-            <p className="mt-2 text-slate-500">Choisissez une période et générez le rapport PDF.</p>
-          </div>
-          <button onClick={() => router.push(`/chantiers/${id}`)}
-            className="inline-flex items-center gap-2 rounded-3xl bg-slate-100 px-5 py-3 text-slate-700 hover:bg-slate-200 transition">
-            <ArrowLeft className="w-4 h-4" /> Retour
-          </button>
+  return (
+    <>
+      <EnTetePage titre="Rapport" description="Choisissez une période, vérifiez l’aperçu, puis téléchargez le rapport PDF." />
+
+      <Panneau titre="Période et contenu" className="mb-6">
+        <div className="flex flex-wrap gap-2 mb-5">
+          {PERIODES.map(({ label, days, month }) => (
+            <button key={label} type="button" onClick={() => setRaccourci(days, month)}
+              className="h-10 rounded-full border border-app-border-strong bg-app-surface px-4 text-[14px] font-medium text-app-text hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent">
+              {label}
+            </button>
+          ))}
         </div>
 
-        {/* Sélecteur période + sections */}
-        <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200 mb-6">
-          <div className="flex items-center gap-3 mb-5">
-            <div className="rounded-3xl p-3 text-white shadow-md" style={{ background: branding.couleur_principale || '#2563eb' }}>
-              <Calendar className="w-5 h-5" />
-            </div>
-            <h2 className="text-xl font-semibold text-slate-900">Période du rapport</h2>
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
+          <Champ label="Date de début" htmlFor="ra-debut">
+            <input id="ra-debut" type="date" value={dateDebut} max={dateFin} onChange={(e) => setDateDebut(e.target.value)} className="input-neu" />
+          </Champ>
+          <Champ label="Date de fin" htmlFor="ra-fin">
+            <input id="ra-fin" type="date" value={dateFin} min={dateDebut} onChange={(e) => setDateFin(e.target.value)} className="input-neu" />
+          </Champ>
+        </div>
 
-          <div className="flex flex-wrap gap-2 mb-5">
-            {[
-              { label: '7 derniers jours', days: 7 },
-              { label: '30 derniers jours', days: 30 },
-              { label: 'Ce mois', month: true },
-              { label: '3 derniers mois', days: 90 },
-            ].map(({ label, days, month }) => (
-              <button key={label} onClick={() => setRaccourci(days, month)}
-                className="rounded-full border border-slate-200 bg-slate-50 px-4 py-1.5 text-sm text-slate-600 hover:bg-indigo-50 hover:border-indigo-300 hover:text-indigo-700 transition">
+        <fieldset className="mb-6">
+          <legend className="input-neu-label mb-2">Sections à inclure</legend>
+          <div className="flex flex-wrap gap-2">
+            {SECTIONS.map(({ key, label }) => (
+              <label key={key} className={`flex items-center gap-2 h-10 cursor-pointer rounded-lg border px-3.5 text-[14px] font-medium transition-colors ${sections[key] ? 'border-app-accent bg-app-accent-soft text-app-text' : 'border-app-border-strong bg-app-surface text-app-muted hover:bg-app-hover'}`}>
+                <input type="checkbox" checked={sections[key]}
+                  onChange={(e) => setSections((p) => ({ ...p, [key]: e.target.checked }))}
+                  className="w-4 h-4 accent-[var(--app-accent)]" />
                 {label}
-              </button>
+              </label>
             ))}
           </div>
+        </fieldset>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
-            <div>
-              <label className="block text-sm font-medium text-slate-600 mb-1">Date de début</label>
-              <input type="date" value={dateDebut} onChange={e => setDateDebut(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-600 mb-1">Date de fin</label>
-              <input type="date" value={dateFin} onChange={e => setDateFin(e.target.value)}
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400" />
-            </div>
-          </div>
-
-          {/* Sections */}
-          <div className="mb-5">
-            <p className="text-sm font-medium text-slate-600 mb-3">Sections à inclure</p>
-            <div className="flex flex-wrap gap-3">
-              {[
-                { key: 'journal', label: 'Journal' },
-                { key: 'taches', label: 'Tâches' },
-                { key: 'equipe', label: 'Équipe' },
-                { key: 'budget', label: 'Budget' },
-                { key: 'securite', label: 'Sécurité HSE' },
-              ].map(({ key, label }) => (
-                <label key={key} className="flex items-center gap-2 cursor-pointer rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm hover:bg-indigo-50 hover:border-indigo-300 transition">
-                  <input type="checkbox" checked={sections[key]}
-                    onChange={e => setSections(p => ({ ...p, [key]: e.target.checked }))}
-                    className="w-4 h-4 accent-indigo-600" />
-                  <span className="text-slate-700">{label}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex gap-3">
-            <button onClick={fetchData} disabled={loading || !dateDebut || !dateFin}
-              className="inline-flex items-center gap-2 rounded-3xl px-6 py-3 text-white font-semibold shadow-lg transition disabled:opacity-60"
-              style={{ background: branding.couleur_principale || '#2563eb' }}>
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileBarChart className="w-4 h-4" />}
-              {loading ? 'Chargement...' : "Générer l'aperçu"}
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={fetchData} disabled={loading || !dateDebut || !dateFin} className="btn btn-primary">
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <FileBarChart className="w-4 h-4" aria-hidden="true" />}
+            {loading ? 'Chargement…' : 'Générer l’aperçu'}
+          </button>
+          {data && (
+            <button type="button" onClick={handlePDF} disabled={pdfLoading} className="btn btn-soft">
+              {pdfLoading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}
+              {pdfLoading ? 'Génération du PDF…' : 'Télécharger le PDF'}
             </button>
-            {data && (
-              <button onClick={handlePDF} disabled={pdfLoading}
-                className="inline-flex items-center gap-2 rounded-3xl bg-emerald-600 px-6 py-3 text-white font-semibold shadow-lg shadow-emerald-200 hover:bg-emerald-700 transition disabled:opacity-60">
-                {pdfLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                {pdfLoading ? 'Génération PDF...' : 'Télécharger le PDF'}
-              </button>
-            )}
-          </div>
+          )}
         </div>
+      </Panneau>
 
-        {error && <div className="rounded-3xl bg-red-50 border border-red-200 p-4 text-red-700 mb-6">{error}</div>}
+      {error && <div className="mb-6"><Alerte>{error}</Alerte></div>}
 
-        {data && (
-          <div className="space-y-6">
+      {!data && !loading && !error && (
+        <EtatVide icone={FileBarChart} titre="Aucun aperçu pour l’instant" texte="Le rapport reprend le journal, les tâches, l’équipe, le budget et la sécurité de la période choisie." />
+      )}
 
-            <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200">
-              <div className="flex items-center gap-3 mb-6">
-                <div className="rounded-3xl p-3 text-white shadow-md" style={{ background: branding.couleur_principale || '#2563eb' }}><FileBarChart className="w-5 h-5" /></div>
+      {data && (
+        <div className="space-y-6">
+          <Panneau titre={data.chantier.nom} action={<StatutBadge statut={data.chantier.statut} />}>
+            <p className="text-[15px] text-app-muted mb-4">{branding.nom || data.chantier.entreprise_nom}</p>
+            <dl className="grid gap-px bg-app-border border border-app-border rounded-lg overflow-hidden sm:grid-cols-3 mb-5">
+              {[
+                ['Client', data.chantier.client_nom || '—'],
+                ['Adresse', [data.chantier.adresse, data.chantier.ville].filter(Boolean).join(', ') || '—'],
+                ['Dates du chantier', `${fmtDate(data.chantier.date_debut)} → ${fmtDate(data.chantier.date_fin_prevue)}`],
+              ].map(([label, val]) => (
+                <div key={label} className="bg-app-surface p-4">
+                  <dt className="font-data text-[12px] uppercase tracking-[0.06em] text-app-muted mb-1">{label}</dt>
+                  <dd className="text-[15px] font-semibold text-app-text">{val}</dd>
+                </div>
+              ))}
+            </dl>
+            <Progression valeur={progression} label="Progression globale" />
+          </Panneau>
+
+          {sections.taches && (
+            <Panneau titre="Tâches" compteur={data.taches.stats.total}>
+              <GrilleKpi colonnes="grid-cols-2 sm:grid-cols-4" className="mb-5">
+                <Kpi label="À faire" valeur={data.taches.stats.a_faire || 0} />
+                <Kpi label="En cours" valeur={data.taches.stats.en_cours || 0} />
+                <Kpi label="Terminées" valeur={data.taches.stats.terminees || 0} ton="ok" />
+                <Kpi label="En retard" valeur={data.taches.stats.en_retard || 0} ton={data.taches.stats.en_retard > 0 ? 'alerte' : 'neutre'} />
+              </GrilleKpi>
+              {data.taches.liste.length > 0 && (
+                <ul className="rounded-lg border border-app-border divide-y divide-app-border">
+                  {data.taches.liste.map((t, i) => (
+                    <li key={i} className="flex items-center gap-3 px-4 py-3">
+                      <span className="flex-1 text-[15px] text-app-text font-medium truncate">{t.nom}</span>
+                      <StatutBadge statut={t.statut} />
+                      <span className="font-data text-[13px] text-app-muted shrink-0 w-12 text-right">{Math.round(parseFloat(t.pourcentage) || 0)} %</span>
+                      {t.date_fin_prevue && <span className="hidden sm:inline font-data text-[13px] text-app-faint shrink-0">{fmtDate(t.date_fin_prevue)}</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panneau>
+          )}
+
+          {sections.budget && (
+            <Panneau titre="Budget">
+              <GrilleKpi colonnes="grid-cols-1 sm:grid-cols-3" className="mb-5">
+                <Kpi label="Budget prévu" valeur={fmtCurrency(data.budget.budget_prevu)} />
+                <Kpi label="Dépensé (période)" valeur={fmtCurrency(data.budget.total_depense)} ton={data.budget.pourcentage >= 90 ? 'alerte' : 'neutre'} />
+                <Kpi label="Reste" valeur={fmtCurrency(data.budget.reste)} />
+              </GrilleKpi>
+              {data.budget.pourcentage > 0 && (
                 <div>
-                  <h2 className="text-xl font-semibold text-slate-900">{data.chantier.nom}</h2>
-                  <p className="text-sm text-slate-500">{branding.nom || data.chantier.entreprise_nom}</p>
+                  <div className="flex items-center justify-between text-[15px] text-app-muted mb-1.5">
+                    <span>Consommé sur la période</span>
+                    <span className={`font-data font-semibold ${data.budget.pourcentage >= 100 ? 'text-app-danger' : 'text-app-text'}`}>{data.budget.pourcentage} %</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-app-subtle border border-app-border overflow-hidden">
+                    <div className={`h-full ${data.budget.pourcentage >= 100 ? 'bg-app-danger' : 'bg-app-accent'}`} style={{ width: `${Math.min(data.budget.pourcentage, 100)}%` }} />
+                  </div>
                 </div>
-                <span className={`ml-auto rounded-full px-3 py-1 text-xs font-semibold ${STATUT_CLASSES[data.chantier.statut] || 'bg-slate-100 text-slate-600'}`}>
-                  {STATUT_LABELS[data.chantier.statut] || data.chantier.statut}
-                </span>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-3 mb-4">
-                <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4 text-sm">
-                  <p className="text-slate-500 mb-1">Client</p>
-                  <p className="font-semibold text-slate-800">{data.chantier.client_nom || '—'}</p>
-                </div>
-                <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4 text-sm">
-                  <p className="text-slate-500 mb-1">Adresse</p>
-                  <p className="font-semibold text-slate-800">{[data.chantier.adresse, data.chantier.ville].filter(Boolean).join(', ') || '—'}</p>
-                </div>
-                <div className="rounded-2xl bg-slate-50 border border-slate-100 p-4 text-sm">
-                  <p className="text-slate-500 mb-1">Dates chantier</p>
-                  <p className="font-semibold text-slate-800">{fmtDate(data.chantier.date_debut)} → {fmtDate(data.chantier.date_fin_prevue)}</p>
-                </div>
-              </div>
-              <div>
-                <div className="flex items-center justify-between text-sm text-slate-600 mb-1.5">
-                  <span>Progression globale</span>
-                  <span className="font-semibold">{Math.round(parseFloat(data.chantier.progression) || 0)}%</span>
-                </div>
-                <div className="h-3 w-full rounded-full bg-slate-100 overflow-hidden">
-                  <div className={`h-full rounded-full ${progressColor(parseFloat(data.chantier.progression))}`}
-                    style={{ width: `${Math.min(parseFloat(data.chantier.progression) || 0, 100)}%` }} />
-                </div>
-              </div>
-            </div>
+              )}
+            </Panneau>
+          )}
 
-            {sections.taches && (
-              <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200">
-                <div className="flex items-center gap-3 mb-5">
-                  <div className="rounded-3xl bg-blue-600 p-3 text-white shadow-md"><Activity className="w-5 h-5" /></div>
-                  <h2 className="text-xl font-semibold text-slate-900">Tâches</h2>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-5 mb-5">
-                  {[
-                    ['Total', data.taches.stats.total, 'bg-slate-100 text-slate-700'],
-                    ['À faire', data.taches.stats.a_faire, 'bg-slate-100 text-slate-700'],
-                    ['En cours', data.taches.stats.en_cours, 'bg-blue-100 text-blue-700'],
-                    ['Terminées', data.taches.stats.terminees, 'bg-emerald-100 text-emerald-700'],
-                    ['En retard', data.taches.stats.en_retard, data.taches.stats.en_retard > 0 ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-700'],
-                  ].map(([label, val, cls]) => (
-                    <div key={label} className={`rounded-2xl p-3 text-center ${cls}`}>
-                      <p className="text-2xl font-bold">{val}</p>
-                      <p className="text-xs mt-0.5">{label}</p>
-                    </div>
+          {sections.equipe && data.equipe.length > 0 && (
+            <Panneau titre="Équipe" compteur={data.equipe.length}>
+              <ul className="rounded-lg border border-app-border divide-y divide-app-border">
+                {data.equipe.map((o, i) => (
+                  <li key={i} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <span className="flex items-center gap-2 text-[15px] font-medium text-app-text min-w-0">
+                      <Users className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                      <span className="truncate">{o.prenom} {o.nom}</span>
+                    </span>
+                    <span className="font-data text-[13px] text-app-muted shrink-0">
+                      {o.jours_presents ?? 0} j · <span className="text-app-text font-medium">{o.heures_periode ?? o.heures_semaine ?? 0} h</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Panneau>
+          )}
+
+          {sections.securite && (
+            <Panneau titre="Sécurité HSE">
+              <GrilleKpi colonnes="grid-cols-1 sm:grid-cols-3" className={nbIncidents > 0 ? 'mb-5' : ''}>
+                <Kpi label="Score HSE moyen" valeur={scoreHse !== null ? `${scoreHse} %` : '—'} ton={scoreHse === null ? 'neutre' : scoreHse >= 80 ? 'ok' : scoreHse < 50 ? 'alerte' : 'neutre'} icone={ShieldCheck} />
+                <Kpi label="Incidents sur la période" valeur={nbIncidents} ton={nbIncidents > 0 ? 'alerte' : 'neutre'} />
+                <Kpi label="Dernière checklist" valeur={data.securite.derniere_checklist ? fmtDate(data.securite.derniere_checklist.date_checklist) : 'Aucune'} />
+              </GrilleKpi>
+              {nbIncidents > 0 && (
+                <ul className="rounded-lg border border-app-border divide-y divide-app-border">
+                  {data.securite.incidents.map((inc, i) => (
+                    <li key={i} className="flex items-center gap-3 px-4 py-3">
+                      <span className="flex-1 text-[15px] text-app-text font-medium truncate">{inc.titre || '—'}</span>
+                      <span className="font-data text-[13px] text-app-muted shrink-0">{fmtDate(inc.date_incident)}</span>
+                      <span className="shrink-0 rounded-full bg-[var(--st-alerte-bg)] text-[var(--st-alerte-fg)] px-2.5 py-0.5 text-xs font-semibold">{inc.gravite || '—'}</span>
+                    </li>
                   ))}
-                </div>
-                {data.taches.liste.length > 0 && (
-                  <div className="space-y-2">
-                    {data.taches.liste.map((t, i) => (
-                      <div key={i} className="flex items-center gap-3 rounded-2xl bg-slate-50 border border-slate-100 px-4 py-2.5">
-                        <span className="flex-1 text-sm text-slate-800 font-medium truncate">{t.nom}</span>
-                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold flex-shrink-0 ${TACHE_STATUT_CLASSES[t.statut] || 'bg-slate-100 text-slate-600'}`}>
-                          {TACHE_STATUT_LABELS[t.statut] || t.statut}
-                        </span>
-                        <span className="text-xs text-slate-500 flex-shrink-0 w-10 text-right">{Math.round(parseFloat(t.pourcentage)||0)}%</span>
-                        {t.date_fin_prevue && <span className="text-xs text-slate-400 flex-shrink-0">{fmtDate(t.date_fin_prevue)}</span>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+                </ul>
+              )}
+            </Panneau>
+          )}
 
-            {sections.budget && (
-              <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200">
-                <div className="flex items-center gap-3 mb-5">
-                  <div className="rounded-3xl bg-emerald-500 p-3 text-white shadow-md"><Wallet className="w-5 h-5" /></div>
-                  <h2 className="text-xl font-semibold text-slate-900">Budget</h2>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-3 mb-5">
-                  {[
-                    ['Budget prévu', fmtCurrency(data.budget.budget_prevu), 'bg-slate-50'],
-                    ['Dépensé (période)', fmtCurrency(data.budget.total_depense), data.budget.pourcentage >= 90 ? 'bg-red-50' : 'bg-slate-50'],
-                    ['Reste', fmtCurrency(data.budget.reste), 'bg-slate-50'],
-                  ].map(([label, val, bg]) => (
-                    <div key={label} className={`rounded-2xl border border-slate-100 p-5 text-center ${bg}`}>
-                      <p className="text-xs text-slate-500 mb-1">{label}</p>
-                      <p className="text-xl font-bold text-slate-900">{val}</p>
+          {sections.journal && journal.length > 0 && (
+            <Panneau titre="Journal de chantier" compteur={journal.length}>
+              <ul className="rounded-lg border border-app-border divide-y divide-app-border">
+                {journal.map((j, i) => (
+                  <li key={i} className="px-4 py-3">
+                    <div className="flex items-center gap-3 mb-1">
+                      <Clock className="w-4 h-4 text-app-faint" aria-hidden="true" />
+                      <span className="text-[15px] font-semibold text-app-text">{fmtDate(j.date_journal)}</span>
+                      {j.meteo && <span className="font-data text-[13px] text-app-muted">{j.meteo}</span>}
                     </div>
-                  ))}
-                </div>
-                {data.budget.pourcentage > 0 && (
-                  <div>
-                    <div className="flex items-center justify-between text-sm text-slate-500 mb-1.5">
-                      <span>Consommé sur la période</span>
-                      <span className={`font-semibold ${data.budget.pourcentage >= 100 ? 'text-red-600' : data.budget.pourcentage >= 80 ? 'text-orange-500' : 'text-emerald-600'}`}>
-                        {data.budget.pourcentage}%
-                      </span>
-                    </div>
-                    <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                      <div className={`h-full rounded-full ${data.budget.pourcentage >= 100 ? 'bg-red-500' : data.budget.pourcentage >= 80 ? 'bg-orange-400' : 'bg-emerald-500'}`}
-                        style={{ width: `${Math.min(data.budget.pourcentage, 100)}%` }} />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
+                    {j.travaux_realises && <p className="text-[15px] text-app-muted">{j.travaux_realises}</p>}
+                    {j.problemes && (
+                      <p className="mt-1 flex items-start gap-1.5 text-[15px] text-app-danger">
+                        <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />{j.problemes}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Panneau>
+          )}
 
-            {sections.equipe && data.equipe.length > 0 && (
-              <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200">
-                <div className="flex items-center gap-3 mb-5">
-                  <div className="rounded-3xl bg-violet-600 p-3 text-white shadow-md"><Users className="w-5 h-5" /></div>
-                  <h2 className="text-xl font-semibold text-slate-900">Équipe ({data.equipe.length} membres)</h2>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {data.equipe.map((o, i) => (
-                    <div key={i} className="flex items-center justify-between rounded-2xl bg-slate-50 border border-slate-100 px-4 py-3">
-                      <span className="text-sm font-medium text-slate-800">{o.prenom} {o.nom}</span>
-                      <div className="flex items-center gap-3 text-sm text-slate-500">
-                        <span>{o.jours_presents ?? 0} j</span>
-                        <span className="font-medium text-violet-600">{o.heures_periode ?? o.heures_semaine ?? 0} h</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+          {photos.length > 0 && (
+            <Panneau titre="Photos" compteur={photos.length}>
+              <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
+                {photos.map((p, i) => (
+                  <figure key={i} className="rounded-lg overflow-hidden border border-app-border bg-app-subtle">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={p.url} alt={p.legende || `Photo ${i + 1}`} className="w-full h-28 object-cover"
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                    {p.legende && <figcaption className="text-[13px] text-app-muted p-2 truncate">{p.legende}</figcaption>}
+                  </figure>
+                ))}
               </div>
-            )}
-
-            {sections.securite && (
-              <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200">
-                <div className="flex items-center gap-3 mb-5">
-                  <div className="rounded-3xl bg-red-500 p-3 text-white shadow-md"><ShieldCheck className="w-5 h-5" /></div>
-                  <h2 className="text-xl font-semibold text-slate-900">Sécurité HSE</h2>
-                </div>
-                <div className="grid gap-4 sm:grid-cols-3 mb-4">
-                  <div className="rounded-2xl bg-slate-50 border border-slate-100 p-5 text-center">
-                    <p className="text-xs text-slate-500 mb-1">Score HSE moyen</p>
-                    <p className={`text-2xl font-bold ${data.securite.score_hse_moyen === null ? 'text-slate-400' : data.securite.score_hse_moyen >= 80 ? 'text-emerald-600' : data.securite.score_hse_moyen >= 50 ? 'text-orange-500' : 'text-red-500'}`}>
-                      {data.securite.score_hse_moyen !== null ? `${data.securite.score_hse_moyen}%` : '—'}
-                    </p>
-                  </div>
-                  <div className={`rounded-2xl border p-5 text-center ${(data.securite.incidents?.length ?? 0) > 0 ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-100'}`}>
-                    <p className="text-xs text-slate-500 mb-1">Incidents sur la période</p>
-                    <p className={`text-2xl font-bold ${(data.securite.incidents?.length ?? 0) > 0 ? 'text-red-600' : 'text-slate-700'}`}>
-                      {data.securite.incidents?.length ?? 0}
-                    </p>
-                  </div>
-                  <div className="rounded-2xl bg-slate-50 border border-slate-100 p-5 text-center">
-                    <p className="text-xs text-slate-500 mb-1">Dernière checklist</p>
-                    <p className="text-sm font-semibold text-slate-700">
-                      {data.securite.derniere_checklist ? fmtDate(data.securite.derniere_checklist.date_checklist) : 'Aucune'}
-                    </p>
-                  </div>
-                </div>
-                {(data.securite.incidents?.length > 0) && (
-                  <div className="space-y-2">
-                    {data.securite.incidents.map((inc, i) => (
-                      <div key={i} className="flex items-center gap-3 rounded-2xl bg-red-50 border border-red-100 px-4 py-2.5">
-                        <span className="flex-1 text-sm text-slate-800 font-medium">{inc.titre || '—'}</span>
-                        <span className="text-xs text-slate-500">{fmtDate(inc.date_incident)}</span>
-                        <span className="rounded-full bg-red-100 text-red-700 px-2 py-0.5 text-xs font-semibold">{inc.gravite || '—'}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {sections.journal && (data.journal || data.journal_semaine || []).length > 0 && (
-              <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200">
-                <div className="flex items-center gap-3 mb-5">
-                  <div className="rounded-3xl bg-slate-600 p-3 text-white shadow-md"><Clock className="w-5 h-5" /></div>
-                  <h2 className="text-xl font-semibold text-slate-900">Journal de chantier</h2>
-                </div>
-                <div className="space-y-3">
-                  {(data.journal || data.journal_semaine).map((j, i) => (
-                    <div key={i} className="rounded-2xl bg-slate-50 border border-slate-100 px-4 py-3">
-                      <div className="flex items-center gap-3 mb-1">
-                        <span className="text-sm font-semibold text-slate-700">{fmtDate(j.date_journal)}</span>
-                        {j.meteo && <span className="text-xs text-slate-400">{j.meteo}</span>}
-                      </div>
-                      {j.travaux_realises && <p className="text-sm text-slate-600">{j.travaux_realises}</p>}
-                      {j.problemes && <p className="text-sm text-red-500 mt-1">⚠ {j.problemes}</p>}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {(data.photos || data.photos_recentes || []).length > 0 && (
-              <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200">
-                <div className="flex items-center gap-3 mb-5">
-                  <div className="rounded-3xl bg-amber-500 p-3 text-white shadow-md"><Camera className="w-5 h-5" /></div>
-                  <h2 className="text-xl font-semibold text-slate-900">Photos ({(data.photos || data.photos_recentes).length})</h2>
-                </div>
-                <div className="grid gap-3 sm:grid-cols-4">
-                  {(data.photos || data.photos_recentes).map((p, i) => (
-                    <div key={i} className="rounded-2xl overflow-hidden border border-slate-100 bg-slate-50">
-                      <img src={p.url} alt={p.legende || `Photo ${i+1}`} className="w-full h-24 object-cover"
-                        onError={e => { e.target.style.display = 'none'; }} />
-                      {p.legende && <p className="text-xs text-slate-500 p-2 truncate">{p.legende}</p>}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-          </div>
-        )}
-      </div>
-    </div>
+            </Panneau>
+          )}
+        </div>
+      )}
+    </>
   );
 }

@@ -57,6 +57,8 @@ Les couleurs de marque sont en hex dans la config Tailwind (et non en `var()`) p
 - Le mode sombre est choisi par l'utilisateur et doit fonctionner partout : n'utiliser que les rôles `app-*` (jamais `slate`, `gray`, `blue`, `bg-white`…).
 - Statuts de tâches et de chantiers : toujours `StatutBadge` (À faire / Planifié ardoise, En cours orange, En attente / En pause ambre, Terminé vert, En retard / Annulé rouge).
 - Boutons et champs : classes globales `btn btn-primary`, `btn btn-soft`, `btn-danger`, `input-neu`, `select-neu`, `textarea-neu`, `input-neu-label`, `card-neu` (noms hérités, désormais au style BTP).
+- Briques de contenu : `src/app/components/app/AppKit.jsx` (`EnTetePage`, `Panneau`, `Kpi` / `GrilleKpi`, `EtatVide`, `Chargement`, `Progression`, `Champ`, `Priorite`, `Alerte`). Les formulaires de création ou d'édition s'ouvrent dans `Modal`.
+- Pages d'un chantier : `src/app/chantiers/[id]/layout.jsx` fournit `AppLayout`, l'en-tête du chantier (fil d'Ariane, statut, progression) et la barre d'onglets défilante (liste `ONGLETS`). Les sous-pages ne remettent ni `AppLayout`, ni bouton retour, ni contrôle de session ; elles lisent le chantier avec `useChantier()` (`components/chantier/ChantierContext.jsx`) et appellent `recharger()` après une modification qui change l'en-tête.
 - Les anciennes variables `--bg-*`, `--color-*` et `--shadow-neu-*` sont raccordées aux rôles `app-*` dans `globals.css` ; à retirer quand plus aucune page ne les lit.
 - Contraste vérifié (AA, 4,5:1) pour tous les rôles texte et statuts, en clair et en sombre.
 
