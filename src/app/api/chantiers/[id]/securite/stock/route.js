@@ -137,7 +137,12 @@ async function handleDELETE(request, { params }) {
   const existing = await stockSecuriteRepo.findById(id_stock);
   if (parseInt(existing.id_chantier, 10) !== chantierId) throw new AuthorizationError('Non autorisé');
 
-  await stockSecuriteRepo.delete(id_stock);
+  // Pas de clé étrangère en base : l'historique de l'article est supprimé avec lui
+  await stockSecuriteRepo.transaction(async (conn) => {
+    await stockSecuriteRepo.raw('DELETE FROM MouvementStock WHERE id_stock = ?', [id_stock], conn);
+    await stockSecuriteRepo.raw('DELETE FROM VerificationPeriodique WHERE id_stock = ?', [id_stock], conn);
+    await stockSecuriteRepo.delete(id_stock, conn);
+  });
   return successResponse({ message: 'Article supprimé' });
 }
 

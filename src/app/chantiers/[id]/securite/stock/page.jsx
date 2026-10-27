@@ -1,54 +1,37 @@
 'use client';
 
-import { use, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
+import { use, useCallback, useEffect, useState } from 'react';
 import {
-  ArrowLeft, Package, Plus, AlertTriangle, CheckCircle,
-  Clock, Pencil, Trash2, History, ArrowDownCircle, ArrowUpCircle,
-  ShieldCheck, X,
+  Package, Plus, AlertTriangle, Clock, Pencil, Trash2, History,
+  ArrowDownCircle, ArrowUpCircle, ShieldCheck,
 } from 'lucide-react';
+import Modal from '../../../../components/Modal';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide } from '../../../../components/app/AppKit';
+import { Etiquette, NavHse, Pastille } from '../../../../components/chantier/HseKit';
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 
 const CATEGORIE_LABELS = {
-  epi:                    'EPI',
-  extincteur:             'Extincteur',
-  signalisation:          'Signalisation',
-  premier_secours:        'Premiers secours',
-  protection_collective:  'Protection collective',
-  autre:                  'Autre',
+  epi:                   'EPI',
+  extincteur:            'Extincteur',
+  signalisation:         'Signalisation',
+  premier_secours:       'Premiers secours',
+  protection_collective: 'Protection collective',
+  autre:                 'Autre',
 };
 
-const CATEGORIE_COLORS = {
-  epi:                    'bg-blue-100 text-blue-700',
-  extincteur:             'bg-red-100 text-red-700',
-  signalisation:          'bg-yellow-100 text-yellow-700',
-  premier_secours:        'bg-green-100 text-green-700',
-  protection_collective:  'bg-indigo-100 text-indigo-700',
-  autre:                  'bg-slate-100 text-slate-600',
+const ETATS = {
+  neuf:         { label: 'Neuf',        ton: 'ok' },
+  bon:          { label: 'Bon',         ton: 'neutre' },
+  usage:        { label: 'Usagé',       ton: 'neutre' },
+  a_remplacer:  { label: 'À remplacer', ton: 'attente' },
+  hors_service: { label: 'Hors service', ton: 'alerte' },
 };
 
-const ETAT_LABELS = {
-  neuf:          'Neuf',
-  bon:           'Bon',
-  usage:         'Usagé',
-  a_remplacer:   'À remplacer',
-  hors_service:  'Hors service',
-};
-
-const ETAT_COLORS = {
-  neuf:          'bg-emerald-100 text-emerald-700',
-  bon:           'bg-blue-100 text-blue-700',
-  usage:         'bg-yellow-100 text-yellow-700',
-  a_remplacer:   'bg-orange-100 text-orange-700',
-  hors_service:  'bg-red-100 text-red-700',
-};
-
-const RESULTAT_LABELS = {
-  conforme:       'Conforme',
-  non_conforme:   'Non conforme',
-  a_surveiller:   'À surveiller',
+const RESULTATS = {
+  conforme:     { label: 'Conforme',     ton: 'ok' },
+  non_conforme: { label: 'Non conforme', ton: 'alerte' },
+  a_surveiller: { label: 'À surveiller', ton: 'attente' },
 };
 
 const MOUVEMENT_LABELS = {
@@ -56,6 +39,14 @@ const MOUVEMENT_LABELS = {
   sortie:    'Sortie',
   transfert: 'Transfert',
   rebut:     'Rebut',
+};
+
+const ALERTES_VIDES = { ruptures: 0, verificationsDs: 0, perimes: 0 };
+
+const FORM_VIDE = {
+  nom_article: '', categorie: 'epi', quantite: '', quantite_min: '0',
+  unite: 'unité', emplacement: '', etat: 'bon', date_peremption: '',
+  frequence_verification_jours: '90', notes: '',
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -77,62 +68,94 @@ function isSoonExpiry(dateStr) {
   return new Date(dateStr) <= limit && new Date(dateStr) > new Date();
 }
 
-// ─── Modal générique ──────────────────────────────────────────────────────────
+const pluriel = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`;
 
-function Modal({ title, onClose, children }) {
+/** Champs d'un article, communs à l'ajout et à la modification. */
+function ChampsArticle({ valeurs, setValeurs, avecQuantite }) {
+  const set = (field) => (e) => setValeurs((v) => ({ ...v, [field]: e.target.value }));
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-          <h3 className="font-semibold text-slate-900">{title}</h3>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 transition">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-6">{children}</div>
+    <>
+      <Champ label="Nom de l’article *" htmlFor="a-nom">
+        <input id="a-nom" required value={valeurs.nom_article || ''} onChange={set('nom_article')} placeholder="Ex. : casque de chantier" className="input-neu" />
+      </Champ>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Champ label="Catégorie *" htmlFor="a-cat">
+          <select id="a-cat" required value={valeurs.categorie || 'autre'} onChange={set('categorie')} className="select-neu">
+            {Object.entries(CATEGORIE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </Champ>
+        <Champ label="État" htmlFor="a-etat">
+          <select id="a-etat" value={valeurs.etat || 'bon'} onChange={set('etat')} className="select-neu">
+            {Object.entries(ETATS).map(([v, e]) => <option key={v} value={v}>{e.label}</option>)}
+          </select>
+        </Champ>
       </div>
-    </div>
+      <div className={`grid gap-4 ${avecQuantite ? 'grid-cols-3' : 'grid-cols-2'}`}>
+        {avecQuantite && (
+          <Champ label="Quantité *" htmlFor="a-qte">
+            <input id="a-qte" type="number" min="0" required value={valeurs.quantite} onChange={set('quantite')} className="input-neu" />
+          </Champ>
+        )}
+        <Champ label="Quantité min." htmlFor="a-min">
+          <input id="a-min" type="number" min="0" value={valeurs.quantite_min ?? ''} onChange={set('quantite_min')} className="input-neu" />
+        </Champ>
+        <Champ label="Unité" htmlFor="a-unite">
+          <input id="a-unite" value={valeurs.unite || ''} onChange={set('unite')} className="input-neu" />
+        </Champ>
+      </div>
+      <Champ label="Emplacement" htmlFor="a-empl">
+        <input id="a-empl" value={valeurs.emplacement || ''} onChange={set('emplacement')} placeholder="Ex. : armoire vestiaire A" className="input-neu" />
+      </Champ>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Champ label="Date de péremption" htmlFor="a-perim">
+          <input id="a-perim" type="date" value={valeurs.date_peremption || ''} onChange={set('date_peremption')} className="input-neu" />
+        </Champ>
+        <Champ label="Vérification tous les (jours)" htmlFor="a-freq">
+          <input id="a-freq" type="number" min="1" value={valeurs.frequence_verification_jours || ''} onChange={set('frequence_verification_jours')} className="input-neu" />
+        </Champ>
+      </div>
+      <Champ label="Notes" htmlFor="a-notes">
+        <textarea id="a-notes" rows={2} value={valeurs.notes || ''} onChange={set('notes')} className="textarea-neu" />
+      </Champ>
+    </>
+  );
+}
+
+function BoutonIcone({ label, onClick, icone: Icone, danger = false }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      className={`w-10 h-10 inline-flex items-center justify-center rounded-lg text-app-faint transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${danger ? 'hover:bg-app-danger-soft hover:text-app-danger' : 'hover:bg-app-hover hover:text-app-text'}`}
+    >
+      <Icone className="w-[18px] h-[18px]" aria-hidden="true" />
+    </button>
   );
 }
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function StockSecuritePage({ params: paramsPromise }) {
-  const params = use(paramsPromise);
-  const id     = params.id;
-  const router = useRouter();
-  const { status } = useSession();
+  const { id } = use(paramsPromise);
 
-  const [stock, setStock]       = useState([]);
-  const [alertes, setAlertes]   = useState({ ruptures: 0, verificationsDs: 0, perimes: 0 });
-  const [loading, setLoading]   = useState(true);
-  const [error, setError]       = useState('');
-  const [saving, setSaving]     = useState(false);
+  const [stock, setStock]     = useState([]);
+  const [alertes, setAlertes] = useState(ALERTES_VIDES);
+  const [loading, setLoading] = useState(true);
+  const [error, setError]     = useState('');
+  const [saving, setSaving]   = useState(false);
 
-  // Filtres
   const [filterCat, setFilterCat]   = useState('');
   const [filterEtat, setFilterEtat] = useState('');
 
-  // Modal state
-  const [modal, setModal] = useState(null); // { type: 'entree'|'sortie'|'verif'|'historique'|'edit'|'delete', article }
-  const [modalData, setModalData] = useState({});
-  const [modalHistory, setModalHistory] = useState({ verifs: [], mouvements: [] });
+  // Fenêtre ouverte : { type: 'ajout'|'entree'|'sortie'|'verif'|'historique'|'edit'|'delete', article }
+  const [modal, setModal]               = useState(null);
+  const [modalData, setModalData]       = useState({});
+  const [modalError, setModalError]     = useState('');
+  const [modalHistory, setModalHistory] = useState(null);
 
-  // Formulaire ajout
-  const emptyForm = {
-    nom_article: '', categorie: 'epi', quantite: '', quantite_min: '0',
-    unite: 'unité', emplacement: '', etat: 'bon', date_peremption: '',
-    frequence_verification_jours: '90', notes: '',
-  };
-  const [form, setForm] = useState(emptyForm);
-
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (status === 'unauthenticated') { router.push('/'); return; }
-    loadStock();
-  }, [status, id]);
-
-  const loadStock = async () => {
+  const loadStock = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -141,680 +164,340 @@ export default function StockSecuritePage({ params: paramsPromise }) {
       if (filterEtat) params.set('etat', filterEtat);
       const res  = await fetch(`/api/chantiers/${id}/securite/stock?${params}`);
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur de chargement');
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Impossible de charger le stock');
       setStock(json.data.stock || []);
-      setAlertes(json.data.alertes || { ruptures: 0, verificationsDs: 0, perimes: 0 });
+      setAlertes(json.data.alertes || ALERTES_VIDES);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
+  }, [id, filterCat, filterEtat]);
+
+  useEffect(() => { loadStock(); }, [loadStock]);
+
+  const ouvrir = (type, article = null, data = {}) => {
+    setModal({ type, article });
+    setModalData(data);
+    setModalError('');
   };
+  const fermer = () => { setModal(null); setModalData({}); setModalHistory(null); };
 
-  useEffect(() => { if (status === 'authenticated') loadStock(); }, [filterCat, filterEtat]);
-
-  // ── Ajout article ──────────────────────────────────────────────────────────
-
-  const handleAdd = async (e) => {
-    e.preventDefault();
+  // Envoie la fenêtre en cours, recharge le stock et ferme en cas de succès
+  const envoyer = async (url, method, body) => {
     setSaving(true);
+    setModalError('');
     try {
-      const res  = await fetch(`/api/chantiers/${id}/securite/stock`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+      const res = await fetch(url, {
+        method,
+        headers: body ? { 'Content-Type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
-      setForm(emptyForm);
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’enregistrement');
+      fermer();
       await loadStock();
     } catch (err) {
-      setError(err.message);
+      setModalError(err.message || 'Erreur inattendue');
     } finally {
       setSaving(false);
     }
   };
 
-  // ── Mouvement (entrée / sortie) ────────────────────────────────────────────
+  const base = `/api/chantiers/${id}/securite/stock`;
 
-  const handleMouvement = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/chantiers/${id}/securite/stock/${modal.article.id_stock}/mouvements`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...modalData, type_mouvement: modal.type }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
-      setModal(null);
-      setModalData({});
-      await loadStock();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // ── Vérification ──────────────────────────────────────────────────────────
-
-  const handleVerif = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/chantiers/${id}/securite/stock/${modal.article.id_stock}/verifications`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(modalData),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
-      setModal(null);
-      setModalData({});
-      await loadStock();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // ── Historique ────────────────────────────────────────────────────────────
+  const handleAdd = (e) => { e.preventDefault(); envoyer(base, 'POST', modalData); };
+  const handleEdit = (e) => { e.preventDefault(); envoyer(base, 'PUT', { id_stock: modal.article.id_stock, ...modalData }); };
+  const handleMouvement = (e) => { e.preventDefault(); envoyer(`${base}/${modal.article.id_stock}/mouvements`, 'POST', { ...modalData, type_mouvement: modal.type }); };
+  const handleVerif = (e) => { e.preventDefault(); envoyer(`${base}/${modal.article.id_stock}/verifications`, 'POST', modalData); };
+  const handleDelete = () => envoyer(`${base}?id_stock=${modal.article.id_stock}`, 'DELETE');
 
   const openHistorique = async (article) => {
-    setModal({ type: 'historique', article });
-    const [resV, resM] = await Promise.all([
-      fetch(`/api/chantiers/${id}/securite/stock/${article.id_stock}/verifications`),
-      fetch(`/api/chantiers/${id}/securite/stock/${article.id_stock}/mouvements`),
-    ]);
-    const [jV, jM] = await Promise.all([resV.json(), resM.json()]);
-    setModalHistory({
-      verifs:      jV.success ? jV.data : [],
-      mouvements:  jM.success ? jM.data : [],
-    });
-  };
-
-  // ── Modification ─────────────────────────────────────────────────────────
-
-  const handleEdit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
+    ouvrir('historique', article);
     try {
-      const res = await fetch(`/api/chantiers/${id}/securite/stock`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id_stock: modal.article.id_stock, ...modalData }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
-      setModal(null);
-      setModalData({});
-      await loadStock();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
+      const [resV, resM] = await Promise.all([
+        fetch(`${base}/${article.id_stock}/verifications`),
+        fetch(`${base}/${article.id_stock}/mouvements`),
+      ]);
+      const [jV, jM] = await Promise.all([resV.json(), resM.json()]);
+      setModalHistory({ verifs: jV.success ? jV.data : [], mouvements: jM.success ? jM.data : [] });
+    } catch {
+      setModalError('Impossible de charger l’historique');
+      setModalHistory({ verifs: [], mouvements: [] });
     }
   };
 
-  // ── Suppression ───────────────────────────────────────────────────────────
+  const ouvrirEdition = (a) => ouvrir('edit', a, {
+    nom_article: a.nom_article, categorie: a.categorie, quantite_min: a.quantite_min, unite: a.unite,
+    emplacement: a.emplacement || '', etat: a.etat, date_peremption: a.date_peremption?.slice(0, 10) || '',
+    frequence_verification_jours: a.frequence_verification_jours, notes: a.notes || '',
+  });
 
-  const handleDelete = async () => {
-    setSaving(true);
-    try {
-      const res = await fetch(`/api/chantiers/${id}/securite/stock?id_stock=${modal.article.id_stock}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
-      setModal(null);
-      await loadStock();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
+  const setData = (field) => (e) => setModalData((d) => ({ ...d, [field]: e.target.value }));
+  const nomArticle = modal?.article?.nom_article;
+  const filtre = filterCat || filterEtat;
 
-  // ─── Rendu ────────────────────────────────────────────────────────────────
+  const piedFenetre = (libelle, libelleEnCours) => (
+    <div className="flex justify-end gap-3 pt-2">
+      <button type="button" onClick={fermer} className="btn btn-soft">Annuler</button>
+      <button type="submit" disabled={saving} className="btn btn-primary">{saving ? libelleEnCours : libelle}</button>
+    </div>
+  );
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6">
+    <>
+      <NavHse id={id} />
+      <EnTetePage
+        titre="Stock sécurité"
+        description="EPI, extincteurs, signalisation et premiers secours présents sur le chantier."
+        actions={<button type="button" onClick={() => ouvrir('ajout', null, { ...FORM_VIDE })} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Ajouter un article</button>}
+      />
 
-        {/* En-tête */}
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-8">
-          <div>
-            <h1 className="text-3xl font-bold text-slate-900">Stock sécurité</h1>
-            <p className="mt-1 text-slate-500">Gestion des EPI, extincteurs et équipements HSE.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => router.push(`/chantiers/${id}/securite`)}
-            className="inline-flex items-center gap-2 rounded-3xl bg-slate-100 px-5 py-3 text-slate-700 hover:bg-slate-200 transition self-start"
-          >
-            <ArrowLeft className="w-4 h-4" /> Retour sécurité
-          </button>
+      {(alertes.ruptures > 0 || alertes.verificationsDs > 0 || alertes.perimes > 0) && (
+        <ul className="mb-5 rounded-xl border border-app-border bg-app-surface divide-y divide-app-border" aria-label="Alertes de stock">
+          {alertes.ruptures > 0 && (
+            <li className="flex items-center gap-3 px-5 py-3 text-[15px] text-app-text">
+              <AlertTriangle className="w-4 h-4 text-app-danger shrink-0" aria-hidden="true" />
+              {pluriel(alertes.ruptures, 'article')} en rupture (quantité au minimum ou en dessous)
+            </li>
+          )}
+          {alertes.verificationsDs > 0 && (
+            <li className="flex items-center gap-3 px-5 py-3 text-[15px] text-app-text">
+              <Clock className="w-4 h-4 text-app-danger shrink-0" aria-hidden="true" />
+              {pluriel(alertes.verificationsDs, 'vérification')} en retard
+            </li>
+          )}
+          {alertes.perimes > 0 && (
+            <li className="flex items-center gap-3 px-5 py-3 text-[15px] text-app-text">
+              <AlertTriangle className="w-4 h-4 text-app-danger shrink-0" aria-hidden="true" />
+              {pluriel(alertes.perimes, 'article')} périmé{alertes.perimes > 1 ? 's' : ''}
+            </li>
+          )}
+        </ul>
+      )}
+
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-5">
+        <div className="sm:w-56">
+          <label htmlFor="f-cat" className="sr-only">Filtrer par catégorie</label>
+          <select id="f-cat" value={filterCat} onChange={(e) => setFilterCat(e.target.value)} className="select-neu">
+            <option value="">Toutes les catégories</option>
+            {Object.entries(CATEGORIE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
         </div>
-
-        {/* ── Bannières alertes ── */}
-        {alertes.ruptures > 0 && (
-          <div className="mb-3 flex items-center gap-3 rounded-2xl bg-red-50 border border-red-200 px-5 py-3 text-red-700 text-sm font-medium">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            {alertes.ruptures} article{alertes.ruptures > 1 ? 's' : ''} en rupture de stock (quantité ≤ minimum)
-          </div>
-        )}
-        {alertes.verificationsDs > 0 && (
-          <div className="mb-3 flex items-center gap-3 rounded-2xl bg-orange-50 border border-orange-200 px-5 py-3 text-orange-700 text-sm font-medium">
-            <Clock className="w-4 h-4 flex-shrink-0" />
-            {alertes.verificationsDs} vérification{alertes.verificationsDs > 1 ? 's' : ''} en retard
-          </div>
-        )}
-        {alertes.perimes > 0 && (
-          <div className="mb-4 flex items-center gap-3 rounded-2xl bg-yellow-50 border border-yellow-200 px-5 py-3 text-yellow-700 text-sm font-medium">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            {alertes.perimes} article{alertes.perimes > 1 ? 's' : ''} périmé{alertes.perimes > 1 ? 's' : ''}
-          </div>
-        )}
-
-        {error && (
-          <div className="mb-4 rounded-2xl bg-red-50 border border-red-200 px-5 py-3 text-red-700 text-sm">{error}</div>
-        )}
-
-        <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
-
-          {/* ── Tableau + filtres ── */}
-          <div className="space-y-4">
-
-            {/* Filtres */}
-            <div className="flex flex-wrap gap-3 bg-white rounded-2xl border border-slate-200 px-5 py-3">
-              <select
-                value={filterCat}
-                onChange={e => setFilterCat(e.target.value)}
-                className="rounded-xl border border-slate-200 text-sm px-3 py-1.5 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              >
-                <option value="">Toutes catégories</option>
-                {Object.entries(CATEGORIE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-              <select
-                value={filterEtat}
-                onChange={e => setFilterEtat(e.target.value)}
-                className="rounded-xl border border-slate-200 text-sm px-3 py-1.5 bg-slate-50 text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              >
-                <option value="">Tous états</option>
-                {Object.entries(ETAT_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-              <span className="ml-auto text-sm text-slate-400 self-center">{stock.length} article{stock.length !== 1 ? 's' : ''}</span>
-            </div>
-
-            {/* Tableau */}
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-              {loading ? (
-                <div className="py-12 text-center text-slate-500 text-sm">Chargement...</div>
-              ) : stock.length === 0 ? (
-                <div className="py-12 text-center">
-                  <Package className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-                  <p className="text-slate-500 text-sm">Aucun article en stock. Ajoutez-en un ci-contre.</p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200">
-                        <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Article</th>
-                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">Catégorie</th>
-                        <th className="px-3 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wide">Qté</th>
-                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide hidden md:table-cell">Emplacement</th>
-                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide">État</th>
-                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide hidden lg:table-cell">Dernière vérif.</th>
-                        <th className="px-3 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wide hidden lg:table-cell">Prochaine vérif.</th>
-                        <th className="px-3 py-3"></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {stock.map(a => {
-                        const rupture    = a.quantite <= a.quantite_min;
-                        const verifOk    = isOverdue(a.date_prochaine_verification);
-                        const perime     = isOverdue(a.date_peremption);
-                        const soonExpiry = isSoonExpiry(a.date_peremption);
-                        return (
-                          <tr key={a.id_stock} className="hover:bg-slate-50 transition-colors">
-                            <td className="px-4 py-3">
-                              <p className="font-medium text-slate-900">{a.nom_article}</p>
-                              {a.notes && <p className="text-xs text-slate-400 truncate max-w-[160px]">{a.notes}</p>}
-                              {perime && <span className="text-xs text-red-600 font-medium">⚠ Périmé</span>}
-                              {!perime && soonExpiry && <span className="text-xs text-yellow-600 font-medium">⚠ Expire bientôt</span>}
-                            </td>
-                            <td className="px-3 py-3">
-                              <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${CATEGORIE_COLORS[a.categorie] || 'bg-slate-100 text-slate-600'}`}>
-                                {CATEGORIE_LABELS[a.categorie] || a.categorie}
-                              </span>
-                            </td>
-                            <td className="px-3 py-3 text-center">
-                              <span className={`text-sm font-bold ${rupture ? 'text-red-600' : 'text-slate-900'}`}>
-                                {a.quantite}
-                              </span>
-                              {a.quantite_min > 0 && (
-                                <span className="text-xs text-slate-400 block">min {a.quantite_min}</span>
-                              )}
-                              <span className="text-xs text-slate-400">{a.unite}</span>
-                            </td>
-                            <td className="px-3 py-3 text-sm text-slate-500 hidden md:table-cell">{a.emplacement || '—'}</td>
-                            <td className="px-3 py-3">
-                              <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-semibold ${ETAT_COLORS[a.etat] || 'bg-slate-100 text-slate-600'}`}>
-                                {ETAT_LABELS[a.etat] || a.etat}
-                              </span>
-                            </td>
-                            <td className="px-3 py-3 text-xs text-slate-500 hidden lg:table-cell">{fmtDate(a.date_derniere_verification)}</td>
-                            <td className="px-3 py-3 hidden lg:table-cell">
-                              <span className={`text-xs font-medium ${verifOk ? 'text-red-600' : 'text-slate-500'}`}>
-                                {fmtDate(a.date_prochaine_verification)}
-                                {verifOk && ' ⚠'}
-                              </span>
-                            </td>
-                            <td className="px-3 py-3">
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => { setModal({ type: 'entree', article: a }); setModalData({ quantite: '', motif: '' }); }}
-                                  className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600 hover:bg-emerald-100 transition"
-                                  title="Entrée stock"
-                                >
-                                  <ArrowDownCircle className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => { setModal({ type: 'sortie', article: a }); setModalData({ quantite: '', motif: '', destination: '' }); }}
-                                  className="p-1.5 rounded-lg bg-orange-50 text-orange-600 hover:bg-orange-100 transition"
-                                  title="Sortie stock"
-                                >
-                                  <ArrowUpCircle className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => { setModal({ type: 'verif', article: a }); setModalData({ resultat: 'conforme', observations: '', actions_correctives: '' }); }}
-                                  className="p-1.5 rounded-lg bg-blue-50 text-blue-600 hover:bg-blue-100 transition"
-                                  title="Enregistrer une vérification"
-                                >
-                                  <ShieldCheck className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => openHistorique(a)}
-                                  className="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 transition"
-                                  title="Historique"
-                                >
-                                  <History className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => { setModal({ type: 'edit', article: a }); setModalData({ nom_article: a.nom_article, categorie: a.categorie, quantite_min: a.quantite_min, unite: a.unite, emplacement: a.emplacement || '', etat: a.etat, date_peremption: a.date_peremption?.slice(0,10) || '', frequence_verification_jours: a.frequence_verification_jours, notes: a.notes || '' }); }}
-                                  className="p-1.5 rounded-lg bg-indigo-50 text-indigo-600 hover:bg-indigo-100 transition"
-                                  title="Modifier"
-                                >
-                                  <Pencil className="w-4 h-4" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setModal({ type: 'delete', article: a })}
-                                  className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 transition"
-                                  title="Supprimer"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* ── Formulaire ajout ── */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 self-start">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="rounded-2xl bg-amber-100 p-2.5 text-amber-600">
-                <Plus className="w-5 h-5" />
-              </div>
-              <h2 className="text-base font-semibold text-slate-900">Ajouter un article</h2>
-            </div>
-            <form onSubmit={handleAdd} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Nom de l'article *</label>
-                <input
-                  type="text" required
-                  value={form.nom_article}
-                  onChange={e => setForm(f => ({ ...f, nom_article: e.target.value }))}
-                  placeholder="Ex : Casque de chantier"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Catégorie *</label>
-                  <select
-                    required
-                    value={form.categorie}
-                    onChange={e => setForm(f => ({ ...f, categorie: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                  >
-                    {Object.entries(CATEGORIE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">État</label>
-                  <select
-                    value={form.etat}
-                    onChange={e => setForm(f => ({ ...f, etat: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                  >
-                    {Object.entries(ETAT_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Quantité *</label>
-                  <input
-                    type="number" min="0" required
-                    value={form.quantite}
-                    onChange={e => setForm(f => ({ ...f, quantite: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Qté min</label>
-                  <input
-                    type="number" min="0"
-                    value={form.quantite_min}
-                    onChange={e => setForm(f => ({ ...f, quantite_min: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Unité</label>
-                  <input
-                    type="text"
-                    value={form.unite}
-                    onChange={e => setForm(f => ({ ...f, unite: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Emplacement / zone de stockage</label>
-                <input
-                  type="text"
-                  value={form.emplacement}
-                  onChange={e => setForm(f => ({ ...f, emplacement: e.target.value }))}
-                  placeholder="Ex : Armoire vestiaire A"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Date de péremption</label>
-                  <input
-                    type="date"
-                    value={form.date_peremption}
-                    onChange={e => setForm(f => ({ ...f, date_peremption: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Vérif. (jours)</label>
-                  <input
-                    type="number" min="1"
-                    value={form.frequence_verification_jours}
-                    onChange={e => setForm(f => ({ ...f, frequence_verification_jours: e.target.value }))}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Notes</label>
-                <textarea
-                  rows={2}
-                  value={form.notes}
-                  onChange={e => setForm(f => ({ ...f, notes: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-2.5 rounded-xl bg-amber-500 text-white text-sm font-semibold hover:bg-amber-600 transition disabled:opacity-60"
-              >
-                {saving ? 'Enregistrement…' : 'Ajouter l\'article'}
-              </button>
-            </form>
-          </div>
+        <div className="sm:w-48">
+          <label htmlFor="f-etat" className="sr-only">Filtrer par état</label>
+          <select id="f-etat" value={filterEtat} onChange={(e) => setFilterEtat(e.target.value)} className="select-neu">
+            <option value="">Tous les états</option>
+            {Object.entries(ETATS).map(([v, e]) => <option key={v} value={v}>{e.label}</option>)}
+          </select>
         </div>
+        <span className="sm:ml-auto font-data text-[13px] text-app-muted">{pluriel(stock.length, 'article')}</span>
       </div>
 
-      {/* ── Modals ── */}
+      {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
 
-      {/* Entrée / Sortie */}
-      {(modal?.type === 'entree' || modal?.type === 'sortie') && (
-        <Modal
-          title={modal.type === 'entree' ? `Entrée stock — ${modal.article.nom_article}` : `Sortie stock — ${modal.article.nom_article}`}
-          onClose={() => { setModal(null); setModalData({}); }}
-        >
-          <form onSubmit={handleMouvement} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Quantité *</label>
-              <input
-                type="number" min="1" required
-                value={modalData.quantite || ''}
-                onChange={e => setModalData(d => ({ ...d, quantite: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Motif</label>
-              <input
-                type="text"
-                value={modalData.motif || ''}
-                onChange={e => setModalData(d => ({ ...d, motif: e.target.value }))}
-                placeholder="Ex : Réapprovisionnement fournisseur"
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              />
-            </div>
-            {modal.type === 'sortie' && (
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Destination</label>
-                <input
-                  type="text"
-                  value={modalData.destination || ''}
-                  onChange={e => setModalData(d => ({ ...d, destination: e.target.value }))}
-                  placeholder="Ex : Zone chantier Nord"
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-                />
-              </div>
-            )}
-            <button type="submit" disabled={saving} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition disabled:opacity-60">
-              {saving ? 'Enregistrement…' : 'Valider'}
-            </button>
-          </form>
-        </Modal>
+      {loading ? (
+        <Chargement texte="Chargement du stock…" />
+      ) : stock.length === 0 ? (
+        filtre ? (
+          <EtatVide icone={Package} titre="Aucun article ne correspond" texte="Modifiez la catégorie ou l’état choisi."
+            action={<button type="button" onClick={() => { setFilterCat(''); setFilterEtat(''); }} className="btn btn-soft">Effacer les filtres</button>} />
+        ) : (
+          <EtatVide icone={Package} titre="Aucun article en stock" texte="Ajoutez les EPI et équipements de sécurité pour suivre leurs quantités, vérifications et péremptions."
+            action={<button type="button" onClick={() => ouvrir('ajout', null, { ...FORM_VIDE })} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Ajouter un article</button>} />
+        )
+      ) : (
+        <div className="rounded-xl border border-app-border bg-app-surface overflow-x-auto">
+          <table className="w-full text-[15px]">
+            <thead>
+              <tr className="bg-app-subtle border-b border-app-border text-left text-[13px] font-semibold uppercase tracking-[0.06em] text-app-muted">
+                <th scope="col" className="px-5 py-3">Article</th>
+                <th scope="col" className="px-3 py-3 text-right">Quantité</th>
+                <th scope="col" className="px-3 py-3 hidden md:table-cell">Emplacement</th>
+                <th scope="col" className="px-3 py-3">État</th>
+                <th scope="col" className="px-3 py-3 hidden lg:table-cell">Vérification</th>
+                <th scope="col" className="px-3 py-3"><span className="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-app-border">
+              {stock.map((a) => {
+                const rupture    = a.quantite <= a.quantite_min;
+                const verifDue   = isOverdue(a.date_prochaine_verification);
+                const perime     = isOverdue(a.date_peremption);
+                const soonExpiry = isSoonExpiry(a.date_peremption);
+                return (
+                  <tr key={a.id_stock} className="align-top">
+                    <td className="px-5 py-3">
+                      <p className="font-semibold text-app-text">{a.nom_article}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <Etiquette>{CATEGORIE_LABELS[a.categorie] || a.categorie}</Etiquette>
+                        {perime && <Pastille ton="alerte">Périmé</Pastille>}
+                        {!perime && soonExpiry && <Pastille ton="attente">Expire bientôt</Pastille>}
+                      </div>
+                      {a.notes && <p className="mt-1 text-[13px] text-app-faint truncate max-w-[220px]">{a.notes}</p>}
+                    </td>
+                    <td className="px-3 py-3 text-right whitespace-nowrap">
+                      <p className={`font-data font-semibold ${rupture ? 'text-app-danger' : 'text-app-text'}`}>
+                        {a.quantite} <span className="font-normal text-[13px] text-app-muted">{a.unite}</span>
+                      </p>
+                      {a.quantite_min > 0 && <p className="font-data text-[12px] text-app-faint">min. {a.quantite_min}</p>}
+                    </td>
+                    <td className="px-3 py-3 text-app-muted hidden md:table-cell">{a.emplacement || '—'}</td>
+                    <td className="px-3 py-3"><Pastille ton={ETATS[a.etat]?.ton}>{ETATS[a.etat]?.label || a.etat}</Pastille></td>
+                    <td className="px-3 py-3 hidden lg:table-cell whitespace-nowrap font-data text-[13px]">
+                      <p className="text-app-muted">Dernière : {fmtDate(a.date_derniere_verification)}</p>
+                      <p className={verifDue ? 'font-semibold text-app-danger' : 'text-app-muted'}>
+                        Prochaine : {fmtDate(a.date_prochaine_verification)}{verifDue && ' (en retard)'}
+                      </p>
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center justify-end">
+                        <BoutonIcone label={`Entrée de stock : ${a.nom_article}`} icone={ArrowDownCircle} onClick={() => ouvrir('entree', a, { quantite: '', motif: '' })} />
+                        <BoutonIcone label={`Sortie de stock : ${a.nom_article}`} icone={ArrowUpCircle} onClick={() => ouvrir('sortie', a, { quantite: '', motif: '', destination: '' })} />
+                        <BoutonIcone label={`Enregistrer une vérification : ${a.nom_article}`} icone={ShieldCheck} onClick={() => ouvrir('verif', a, { resultat: 'conforme', observations: '', actions_correctives: '' })} />
+                        <BoutonIcone label={`Historique : ${a.nom_article}`} icone={History} onClick={() => openHistorique(a)} />
+                        <BoutonIcone label={`Modifier : ${a.nom_article}`} icone={Pencil} onClick={() => ouvrirEdition(a)} />
+                        <BoutonIcone label={`Supprimer : ${a.nom_article}`} icone={Trash2} danger onClick={() => ouvrir('delete', a)} />
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
 
-      {/* Vérification */}
-      {modal?.type === 'verif' && (
-        <Modal title={`Vérification — ${modal.article.nom_article}`} onClose={() => { setModal(null); setModalData({}); }}>
-          <form onSubmit={handleVerif} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Résultat *</label>
-              <select
-                required
-                value={modalData.resultat || 'conforme'}
-                onChange={e => setModalData(d => ({ ...d, resultat: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              >
-                {Object.entries(RESULTAT_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Observations</label>
-              <textarea
-                rows={3}
-                value={modalData.observations || ''}
-                onChange={e => setModalData(d => ({ ...d, observations: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-none"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Actions correctives</label>
-              <textarea
-                rows={2}
-                value={modalData.actions_correctives || ''}
-                onChange={e => setModalData(d => ({ ...d, actions_correctives: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-none"
-              />
-            </div>
-            <button type="submit" disabled={saving} className="w-full py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition disabled:opacity-60">
-              {saving ? 'Enregistrement…' : 'Enregistrer la vérification'}
-            </button>
-          </form>
-        </Modal>
-      )}
-
-      {/* Historique */}
-      {modal?.type === 'historique' && (
-        <Modal title={`Historique — ${modal.article.nom_article}`} onClose={() => setModal(null)}>
-          <div className="space-y-5">
-            <div>
-              <h4 className="text-sm font-semibold text-slate-700 mb-2">Vérifications ({modalHistory.verifs.length})</h4>
-              {modalHistory.verifs.length === 0 ? (
-                <p className="text-sm text-slate-400">Aucune vérification enregistrée.</p>
-              ) : (
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {modalHistory.verifs.map(v => (
-                    <div key={v.id_verification} className="rounded-xl bg-slate-50 px-4 py-2.5 text-sm">
-                      <div className="flex justify-between">
-                        <span className="font-medium text-slate-800">{fmtDate(v.date_verification)}</span>
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${v.resultat === 'conforme' ? 'bg-emerald-100 text-emerald-700' : v.resultat === 'non_conforme' ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
-                          {RESULTAT_LABELS[v.resultat]}
-                        </span>
-                      </div>
-                      {v.observations && <p className="text-xs text-slate-500 mt-1">{v.observations}</p>}
-                      <p className="text-xs text-slate-400 mt-0.5">par {v.verificateur_nom}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-            <div>
-              <h4 className="text-sm font-semibold text-slate-700 mb-2">Mouvements ({modalHistory.mouvements.length})</h4>
-              {modalHistory.mouvements.length === 0 ? (
-                <p className="text-sm text-slate-400">Aucun mouvement enregistré.</p>
-              ) : (
-                <div className="space-y-2 max-h-48 overflow-y-auto">
-                  {modalHistory.mouvements.map(m => (
-                    <div key={m.id_mouvement} className="rounded-xl bg-slate-50 px-4 py-2.5 text-sm flex justify-between items-center">
-                      <div>
-                        <span className={`font-medium ${m.type_mouvement === 'entree' ? 'text-emerald-600' : 'text-orange-600'}`}>
-                          {m.type_mouvement === 'entree' ? '+' : '-'}{m.quantite}
-                        </span>
-                        <span className="text-slate-500 ml-1">{MOUVEMENT_LABELS[m.type_mouvement]}</span>
-                        {m.motif && <p className="text-xs text-slate-400">{m.motif}</p>}
-                      </div>
-                      <div className="text-right">
-                        <p className="text-xs text-slate-400">{fmtDate(m.date_mouvement)}</p>
-                        <p className="text-xs text-slate-400">{m.effectue_par_nom}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </Modal>
-      )}
+      {/* Ajout */}
+      <Modal isOpen={modal?.type === 'ajout'} onClose={fermer} title="Ajouter un article" size="lg">
+        <form onSubmit={handleAdd} className="space-y-4">
+          <Alerte>{modalError}</Alerte>
+          <ChampsArticle valeurs={modalData} setValeurs={setModalData} avecQuantite />
+          {piedFenetre('Ajouter l’article', 'Enregistrement…')}
+        </form>
+      </Modal>
 
       {/* Modification */}
-      {modal?.type === 'edit' && (
-        <Modal title={`Modifier — ${modal.article.nom_article}`} onClose={() => { setModal(null); setModalData({}); }}>
-          <form onSubmit={handleEdit} className="space-y-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Nom de l'article</label>
-              <input
-                type="text"
-                value={modalData.nom_article || ''}
-                onChange={e => setModalData(d => ({ ...d, nom_article: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Catégorie</label>
-                <select value={modalData.categorie || ''} onChange={e => setModalData(d => ({ ...d, categorie: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
-                  {Object.entries(CATEGORIE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">État</label>
-                <select value={modalData.etat || ''} onChange={e => setModalData(d => ({ ...d, etat: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
-                  {Object.entries(ETAT_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                </select>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Qté minimum</label>
-                <input type="number" min="0" value={modalData.quantite_min ?? ''} onChange={e => setModalData(d => ({ ...d, quantite_min: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Unité</label>
-                <input type="text" value={modalData.unite || ''} onChange={e => setModalData(d => ({ ...d, unite: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Emplacement</label>
-              <input type="text" value={modalData.emplacement || ''} onChange={e => setModalData(d => ({ ...d, emplacement: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Date péremption</label>
-                <input type="date" value={modalData.date_peremption || ''} onChange={e => setModalData(d => ({ ...d, date_peremption: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Fréquence vérif. (j)</label>
-                <input type="number" min="1" value={modalData.frequence_verification_jours || ''} onChange={e => setModalData(d => ({ ...d, frequence_verification_jours: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300" />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Notes</label>
-              <textarea rows={2} value={modalData.notes || ''} onChange={e => setModalData(d => ({ ...d, notes: e.target.value }))} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-none" />
-            </div>
-            <button type="submit" disabled={saving} className="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition disabled:opacity-60">
-              {saving ? 'Enregistrement…' : 'Enregistrer les modifications'}
-            </button>
-          </form>
-        </Modal>
-      )}
+      <Modal isOpen={modal?.type === 'edit'} onClose={fermer} title={`Modifier : ${nomArticle || ''}`} size="lg">
+        <form onSubmit={handleEdit} className="space-y-4">
+          <Alerte>{modalError}</Alerte>
+          <ChampsArticle valeurs={modalData} setValeurs={setModalData} />
+          <p className="text-[13px] text-app-faint">La quantité se modifie par une entrée ou une sortie de stock.</p>
+          {piedFenetre('Enregistrer', 'Enregistrement…')}
+        </form>
+      </Modal>
+
+      {/* Entrée / sortie */}
+      <Modal isOpen={modal?.type === 'entree' || modal?.type === 'sortie'} onClose={fermer}
+        title={`${modal?.type === 'entree' ? 'Entrée' : 'Sortie'} de stock : ${nomArticle || ''}`}>
+        <form onSubmit={handleMouvement} className="space-y-4">
+          <Alerte>{modalError}</Alerte>
+          {modal?.type === 'sortie' && (
+            <p className="text-[15px] text-app-muted">En stock : <span className="font-data font-semibold text-app-text">{modal.article.quantite} {modal.article.unite}</span></p>
+          )}
+          <Champ label="Quantité *" htmlFor="m-qte">
+            <input id="m-qte" type="number" min="1" max={modal?.type === 'sortie' ? modal.article.quantite : undefined} required value={modalData.quantite || ''} onChange={setData('quantite')} className="input-neu" />
+          </Champ>
+          <Champ label="Motif" htmlFor="m-motif">
+            <input id="m-motif" value={modalData.motif || ''} onChange={setData('motif')} placeholder={modal?.type === 'entree' ? 'Ex. : réapprovisionnement fournisseur' : 'Ex. : remise à l’équipe gros œuvre'} className="input-neu" />
+          </Champ>
+          {modal?.type === 'sortie' && (
+            <Champ label="Destination" htmlFor="m-dest">
+              <input id="m-dest" value={modalData.destination || ''} onChange={setData('destination')} placeholder="Ex. : zone nord" className="input-neu" />
+            </Champ>
+          )}
+          {piedFenetre('Valider', 'Enregistrement…')}
+        </form>
+      </Modal>
+
+      {/* Vérification */}
+      <Modal isOpen={modal?.type === 'verif'} onClose={fermer} title={`Vérification : ${nomArticle || ''}`}>
+        <form onSubmit={handleVerif} className="space-y-4">
+          <Alerte>{modalError}</Alerte>
+          <Champ label="Résultat *" htmlFor="v-res">
+            <select id="v-res" required value={modalData.resultat || 'conforme'} onChange={setData('resultat')} className="select-neu">
+              {Object.entries(RESULTATS).map(([v, r]) => <option key={v} value={v}>{r.label}</option>)}
+            </select>
+          </Champ>
+          <Champ label="Observations" htmlFor="v-obs">
+            <textarea id="v-obs" rows={3} value={modalData.observations || ''} onChange={setData('observations')} className="textarea-neu" />
+          </Champ>
+          <Champ label="Actions correctives" htmlFor="v-act">
+            <textarea id="v-act" rows={2} value={modalData.actions_correctives || ''} onChange={setData('actions_correctives')} className="textarea-neu" />
+          </Champ>
+          {piedFenetre('Enregistrer la vérification', 'Enregistrement…')}
+        </form>
+      </Modal>
+
+      {/* Historique */}
+      <Modal isOpen={modal?.type === 'historique'} onClose={fermer} title={`Historique : ${nomArticle || ''}`} size="lg">
+        <Alerte>{modalError}</Alerte>
+        {!modalHistory ? (
+          <Chargement texte="Chargement de l’historique…" />
+        ) : (
+          <div className="space-y-6">
+            <section>
+              <h4 className="text-[15px] font-semibold text-app-text mb-2">Vérifications <span className="font-data font-normal text-app-faint">{modalHistory.verifs.length}</span></h4>
+              {modalHistory.verifs.length === 0 ? (
+                <p className="text-[15px] text-app-muted">Aucune vérification enregistrée.</p>
+              ) : (
+                <ul className="rounded-lg border border-app-border divide-y divide-app-border max-h-60 overflow-y-auto">
+                  {modalHistory.verifs.map((v) => (
+                    <li key={v.id_verification} className="px-4 py-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-data text-[14px] font-medium text-app-text">{fmtDate(v.date_verification)}</span>
+                        <Pastille ton={RESULTATS[v.resultat]?.ton}>{RESULTATS[v.resultat]?.label || v.resultat}</Pastille>
+                      </div>
+                      {v.observations && <p className="mt-1 text-[14px] text-app-muted">{v.observations}</p>}
+                      {v.verificateur_nom && <p className="mt-0.5 text-[13px] text-app-faint">par {v.verificateur_nom}</p>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <section>
+              <h4 className="text-[15px] font-semibold text-app-text mb-2">Mouvements <span className="font-data font-normal text-app-faint">{modalHistory.mouvements.length}</span></h4>
+              {modalHistory.mouvements.length === 0 ? (
+                <p className="text-[15px] text-app-muted">Aucun mouvement enregistré.</p>
+              ) : (
+                <ul className="rounded-lg border border-app-border divide-y divide-app-border max-h-60 overflow-y-auto">
+                  {modalHistory.mouvements.map((m) => (
+                    <li key={m.id_mouvement} className="flex items-start justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-[14px]">
+                          <span className={`font-data font-semibold ${m.type_mouvement === 'entree' ? 'text-app-success' : 'text-app-text'}`}>
+                            {m.type_mouvement === 'entree' ? '+' : '−'}{m.quantite}
+                          </span>
+                          <span className="ml-2 text-app-muted">{MOUVEMENT_LABELS[m.type_mouvement] || m.type_mouvement}</span>
+                        </p>
+                        {m.motif && <p className="text-[13px] text-app-faint">{m.motif}</p>}
+                      </div>
+                      <div className="text-right shrink-0 font-data text-[13px] text-app-faint">
+                        <p>{fmtDate(m.date_mouvement)}</p>
+                        {m.effectue_par_nom && <p>{m.effectue_par_nom}</p>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        )}
+      </Modal>
 
       {/* Suppression */}
-      {modal?.type === 'delete' && (
-        <Modal title="Confirmer la suppression" onClose={() => setModal(null)}>
-          <p className="text-sm text-slate-600 mb-6">
-            Supprimer <span className="font-semibold text-slate-900">"{modal.article.nom_article}"</span> ?
-            Cette action est irréversible et supprime tout l'historique associé.
+      <Modal isOpen={modal?.type === 'delete'} onClose={fermer} title="Supprimer l’article" size="sm">
+        <div className="space-y-4">
+          <Alerte>{modalError}</Alerte>
+          <p className="text-[15px] text-app-muted">
+            Supprimer <span className="font-semibold text-app-text">« {nomArticle} »</span> ? L’historique des vérifications et des mouvements sera aussi supprimé. Cette action est définitive.
           </p>
-          <div className="flex gap-3">
-            <button type="button" onClick={() => setModal(null)} className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-semibold hover:bg-slate-50 transition">
-              Annuler
-            </button>
-            <button type="button" onClick={handleDelete} disabled={saving} className="flex-1 py-2.5 rounded-xl bg-red-500 text-white text-sm font-semibold hover:bg-red-600 transition disabled:opacity-60">
-              {saving ? 'Suppression…' : 'Supprimer'}
-            </button>
+          <div className="flex justify-end gap-3">
+            <button type="button" onClick={fermer} className="btn btn-soft">Annuler</button>
+            <button type="button" onClick={handleDelete} disabled={saving} className="btn btn-danger">{saving ? 'Suppression…' : 'Supprimer'}</button>
           </div>
-        </Modal>
-      )}
-    </div>
+        </div>
+      </Modal>
+    </>
   );
 }
