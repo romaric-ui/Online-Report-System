@@ -2,8 +2,9 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { messageRepo } from '../../../../../../lib/repositories/message.repository.js';
 import { successResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { AuthorizationError, ValidationError, NotFoundError } from '../../../../../../lib/errors/index.js';
+import { AppError, AuthorizationError, ValidationError, NotFoundError } from '../../../../../../lib/errors/index.js';
 import { createNotification } from '../../../../../../lib/notifications';
+import { echapperHtml, validateId } from '../../../../../../lib/security';
 import nodemailer from 'nodemailer';
 
 const transporter = nodemailer.createTransport({
@@ -12,6 +13,10 @@ const transporter = nodemailer.createTransport({
     user: process.env.EMAIL_USER,
     pass: process.env.EMAIL_PASSWORD,
   },
+  // Un serveur SMTP muet ne doit pas bloquer l'administrateur plus de quelques secondes
+  connectionTimeout: 15000,
+  greetingTimeout: 15000,
+  socketTimeout: 15000,
   tls: {
     rejectUnauthorized: false
   }
@@ -31,178 +36,83 @@ async function handlePOST(request) {
     throw new AuthorizationError('Non autorisé');
   }
 
-  const { userEmail, userName, originalSubject, reponse, userId, id_message } = await request.json();
-  if (!userEmail || !reponse || !userId) {
-    throw new ValidationError('Email, userId et réponse requis');
+  const { id_message, reponse } = await request.json();
+  const idValidation = validateId(id_message, 'ID message');
+  if (!idValidation.isValid) {
+    throw new ValidationError(idValidation.error);
+  }
+  const texte = String(reponse || '').trim();
+  if (!texte) {
+    throw new ValidationError('La réponse est vide');
+  }
+  if (texte.length > 5000) {
+    throw new ValidationError('La réponse ne doit pas dépasser 5 000 caractères');
   }
 
-  const userRows = await messageRepo.raw(
-    'SELECT id_utilisateur FROM Utilisateur WHERE id_utilisateur = ? LIMIT 1',
-    [userId]
+  // Le destinataire vient du message enregistré, jamais du navigateur
+  const lignes = await messageRepo.raw(
+    `SELECT m.id_message, m.id_utilisateur, m.sujet, COALESCE(u.email, m.email) AS email, u.prenom, u.nom
+     FROM Message m
+     LEFT JOIN Utilisateur u ON u.id_utilisateur = m.id_utilisateur
+     WHERE m.id_message = ? LIMIT 1`,
+    [idValidation.value]
   );
-
-  if (!userRows.length) {
-    throw new NotFoundError('Utilisateur introuvable');
+  const message = lignes[0];
+  if (!message) {
+    throw new NotFoundError('Message introuvable');
+  }
+  if (!message.email) {
+    throw new ValidationError('Ce message n’a pas d’adresse email de réponse');
   }
 
-  if (id_message) {
-    await messageRepo.raw(
-      'UPDATE Message SET statut = ?, date_reponse = NOW() WHERE id_message = ?',
-      ['repondu', id_message]
-    );
-  }
+  const e = echapperHtml;
+  const nomDestinataire = [message.prenom, message.nom].filter(Boolean).join(' ');
 
-  await transporter.sendMail({
-    from: `"PROJECTRA - Support" <${process.env.EMAIL_USER}>`,
-    to: userEmail,
-    subject: `Re: ${originalSubject || 'Votre message'} - PROJECTRA`,
-    html: `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <style>
-          body {
-            margin: 0;
-            padding: 0;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #f4f4f4;
-          }
-          .container {
-            max-width: 600px;
-            margin: 40px auto;
-            background: white;
-            border-radius: 12px;
-            overflow: hidden;
-            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-          }
-          .header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            padding: 40px 30px;
-            text-align: center;
-            color: white;
-          }
-          .header h1 {
-            margin: 0;
-            font-size: 28px;
-            font-weight: 600;
-          }
-          .header p {
-            margin: 10px 0 0;
-            font-size: 14px;
-            opacity: 0.9;
-          }
-          .content {
-            padding: 40px 30px;
-          }
-          .greeting {
-            font-size: 18px;
-            color: #333;
-            margin-bottom: 20px;
-          }
-          .message-box {
-            background: #f8f9fa;
-            border-left: 4px solid #667eea;
-            padding: 20px;
-            margin: 20px 0;
-            border-radius: 4px;
-          }
-          .message-box p {
-            margin: 0;
-            color: #555;
-            line-height: 1.6;
-            white-space: pre-wrap;
-          }
-          .original-subject {
-            background: #e9ecef;
-            padding: 15px;
-            border-radius: 8px;
-            margin: 20px 0;
-          }
-          .original-subject strong {
-            color: #495057;
-            font-size: 14px;
-          }
-          .original-subject p {
-            margin: 5px 0 0;
-            color: #6c757d;
-            font-size: 13px;
-          }
-          .footer {
-            background: #f8f9fa;
-            padding: 30px;
-            text-align: center;
-            border-top: 1px solid #e9ecef;
-          }
-          .footer p {
-            margin: 5px 0;
-            color: #6c757d;
-            font-size: 14px;
-          }
-          .signature {
-            margin-top: 30px;
-            padding-top: 20px;
-            border-top: 2px solid #e9ecef;
-          }
-          .signature p {
-            margin: 5px 0;
-            color: #333;
-          }
-          .signature strong {
-            color: #667eea;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="container">
-          <div class="header">
-            <h1>📬 Réponse de l'Administrateur</h1>
-            <p>PROJECTRA — Pilotez. Planifiez. Réalisez. Réussissez.</p>
+  try {
+    await transporter.sendMail({
+      from: `"PROJECTRA - Support" <${process.env.EMAIL_USER}>`,
+      to: message.email,
+      subject: `Re: ${message.sujet || 'Votre message'} - PROJECTRA`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C2329;">
+          <div style="background: #1C2329; padding: 24px 30px; border-bottom: 4px solid #EF5B0C;">
+            <h1 style="color: #ECEFF1; margin: 0; font-size: 22px; letter-spacing: 0.06em;">PROJECTRA</h1>
+            <p style="color: #A7B0B8; margin: 6px 0 0; font-size: 13px;">Réponse du support</p>
           </div>
-          <div class="content">
-            <p class="greeting">Bonjour ${userName || 'Utilisateur'},</p>
-            <p style="color: #555; line-height: 1.6; margin-bottom: 20px;">
-              Nous avons bien reçu votre message et nous vous remercions de nous avoir contactés.
-              Voici notre réponse :
-            </p>
-            ${originalSubject ? `
-              <div class="original-subject">
-                <strong>Concernant votre message :</strong>
-                <p>${originalSubject}</p>
-              </div>
+          <div style="padding: 30px; background: #F4F6F7;">
+            <p style="font-size: 16px;">${nomDestinataire ? `Bonjour ${e(nomDestinataire)},` : 'Bonjour,'}</p>
+            <p style="color: #5C6873; line-height: 1.6;">Nous avons bien reçu votre message. Voici notre réponse :</p>
+            ${message.sujet ? `
+              <p style="color: #5C6873; font-size: 13px; margin: 20px 0 6px;"><strong>Concernant :</strong> ${e(message.sujet)}</p>
             ` : ''}
-            <div class="message-box">
-              <p>${reponse.replace(/\n/g, '<br>')}</p>
+            <div style="background: #FFFFFF; border: 1px solid #E3E7EA; border-left: 4px solid #EF5B0C; padding: 20px; margin: 10px 0 20px;">
+              <p style="margin: 0; line-height: 1.6; white-space: pre-wrap;">${e(texte)}</p>
             </div>
-            <p style="color: #555; line-height: 1.6; margin-top: 30px;">
-              Si vous avez d'autres questions ou besoin d'assistance supplémentaire,
-              n'hésitez pas à nous contacter à nouveau.
+            <p style="color: #5C6873; line-height: 1.6;">Pour toute autre question, répondez simplement à cet email.</p>
+            <p style="margin-top: 30px;"><strong>L’équipe PROJECTRA</strong></p>
+            <p style="color: #76818B; font-size: 12px; text-align: center; margin-top: 30px;">
+              © ${new Date().getFullYear()} PROJECTRA
             </p>
-            <div class="signature">
-              <p><strong>L'équipe PROJECTRA</strong></p>
-              <p>Support Technique</p>
-              <p style="font-size: 13px; color: #6c757d;">📧 ${process.env.EMAIL_USER}</p>
-            </div>
-          </div>
-          <div class="footer">
-            <p><strong>PROJECTRA — Pilotez. Planifiez. Réalisez. Réussissez.</strong></p>
-            <p>© ${new Date().getFullYear()} PROJECTRA. Tous droits réservés.</p>
-            <p style="font-size: 12px; margin-top: 15px;">Cet email a été envoyé en réponse à votre demande de support.</p>
           </div>
         </div>
-      </body>
-      </html>
-    `
-  });
+      `
+    });
+  } catch (err) {
+    console.error('Envoi de la réponse impossible:', err.message);
+    throw new AppError('L’email n’a pas pu être envoyé. Le message reste à traiter.', 502, 'EMAIL_ERROR');
+  }
 
-  await createNotification({
-    userId,
-    type: 'message',
-    titre: 'Nouvelle réponse de l\'administrateur',
-    message: `L'administrateur a répondu à votre message "${originalSubject || 'Votre message'}"`,
-    lien: '/dashboard#contact'
-  });
+  // Enregistré seulement après l'envoi : un échec laisse le message à traiter
+  await messageRepo.reply(message.id_message, texte);
+
+  if (message.id_utilisateur) {
+    await createNotification({
+      userId: message.id_utilisateur,
+      type: 'message',
+      titre: 'Nouvelle réponse de l\'administrateur',
+      message: `L'administrateur a répondu à votre message "${message.sujet || 'Votre message'}"`,
+    });
+  }
 
   return successResponse({ message: 'Réponse envoyée avec succès' });
 }

@@ -13,6 +13,9 @@ const apiHandler = (handler) => async (request, context) => {
   }
 };
 
+// Valeurs de l'ENUM Message.statut
+const STATUTS = ['non_lu', 'lu', 'repondu'];
+
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
   if (!session || session.user.role !== 'admin') {
@@ -24,8 +27,8 @@ async function requireAdmin() {
 async function handleGET(request) {
   await requireAdmin();
   const { searchParams } = new URL(request.url);
-  const statut = searchParams.get('statut');
-  const messages = await messageRepo.findAll({ statut });
+  const statut = STATUTS.includes(searchParams.get('statut')) ? searchParams.get('statut') : null;
+  const messages = await messageRepo.findAllAvecAuteur({ statut });
   return successResponse({ messages });
 }
 
@@ -84,14 +87,11 @@ async function handlePUT(request) {
     throw new ValidationError('ID message et statut requis');
   }
 
-  if (!['lu', 'traite'].includes(statut)) {
+  if (!STATUTS.includes(statut)) {
     throw new ValidationError('Statut invalide');
   }
 
-  await messageRepo.raw(
-    'UPDATE Message SET statut = ?, date_lecture = NOW() WHERE id_message = ?',
-    [statut, id_message]
-  );
+  await messageRepo.raw('UPDATE Message SET statut = ? WHERE id_message = ?', [statut, id_message]);
 
   return successResponse({ message: 'Message mis à jour avec succès' });
 }

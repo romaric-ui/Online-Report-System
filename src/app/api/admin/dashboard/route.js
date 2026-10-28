@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { reportRepo } from '../../../../../lib/repositories/report.repository.js';
+import { messageRepo } from '../../../../../lib/repositories/message.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { AuthenticationError, AuthorizationError } from '../../../../../lib/errors/index.js';
 
@@ -43,6 +44,8 @@ async function handleGET() {
   const reportsPending = await reportRepo.count('(statut = ? OR statut IS NULL)', ['en_attente']);
   const reportsValidated = await reportRepo.count('statut = ?', ['valide']);
   const reportsRejected = await reportRepo.count('statut = ?', ['rejete']);
+  const usersBlocked = await userRepo.count('statut = ?', ['bloque']);
+  const messagesUnread = await messageRepo.count('statut = ?', ['non_lu']);
 
   const recentActivity = await reportRepo.raw(`
     SELECT 
@@ -62,7 +65,11 @@ async function handleGET() {
     users: {
       total: usersCount || 0,
       new: newCount,
-      growth
+      growth,
+      blocked: usersBlocked || 0
+    },
+    messages: {
+      unread: messagesUnread || 0
     },
     reports: {
       total: reportsTotal || 0,

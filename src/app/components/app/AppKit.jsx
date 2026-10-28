@@ -106,7 +106,7 @@ export function Progression({ valeur, label, className = '' }) {
  */
 export function dateSaisie(d) {
   if (!d) return '';
-  if (/^d{4}-d{2}-d{2}$/.test(d)) return d;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
   const x = new Date(d);
   if (Number.isNaN(x.getTime())) return '';
   return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;

@@ -18,18 +18,18 @@ async function handleGET() {
     throw new AuthorizationError('Non autorisé');
   }
 
-  const [newUsers] = await notifRepo.raw(
-    `SELECT COUNT(*) as count FROM utilisateur WHERE date_creation >= DATE_SUB(NOW(), INTERVAL 24 HOUR)`,
+  const newUsers = await notifRepo.raw(
+    `SELECT COUNT(*) as count FROM Utilisateur WHERE date_creation >= DATE_SUB(NOW(), INTERVAL 24 HOUR)`,
     []
   );
 
-  const [newReports] = await notifRepo.raw(
-    `SELECT COUNT(*) as count FROM rapport WHERE date_creation >= DATE_SUB(NOW(), INTERVAL 24 HOUR)`,
+  const newReports = await notifRepo.raw(
+    `SELECT COUNT(*) as count FROM Rapport WHERE date_creation >= DATE_SUB(NOW(), INTERVAL 24 HOUR)`,
     []
   );
 
-  const [recentLogins] = await notifRepo.raw(
-    `SELECT COUNT(*) as count FROM utilisateur WHERE derniere_connexion >= DATE_SUB(NOW(), INTERVAL 1 HOUR)`,
+  const recentLogins = await notifRepo.raw(
+    `SELECT COUNT(*) as count FROM Utilisateur WHERE derniere_connexion >= DATE_SUB(NOW(), INTERVAL 1 HOUR)`,
     []
   );
 

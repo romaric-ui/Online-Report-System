@@ -25,8 +25,18 @@ async function handleGET() {
   await requireAdmin();
   const users = await userRepo.findAllWithRole({ page: 1, limit: 1000 });
 
+  // Liste explicite : ni mot de passe chiffré ni code de vérification ne quittent le serveur
   const normalizedUsers = users.map((u) => ({
-    ...u,
+    id_utilisateur: u.id_utilisateur,
+    nom: u.nom,
+    prenom: u.prenom,
+    email: u.email,
+    telephone: u.telephone,
+    provider: u.provider,
+    id_entreprise: u.id_entreprise,
+    email_verifie: !!u.email_verifie,
+    date_creation: u.date_creation,
+    derniere_connexion: u.derniere_connexion,
     role: u.nom_role === 'Administrateur' ? 'admin' : 'user',
     status: u.statut === 'bloque' ? 'blocked' : 'active'
   }));

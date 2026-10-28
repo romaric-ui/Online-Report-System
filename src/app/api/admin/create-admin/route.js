@@ -80,7 +80,7 @@ async function handlePOST(request) {
     email: emailValidation.value,
     mot_de_passe: hashedPassword,
     id_role: idRole,
-    email_verified: 1,
+    email_verifie: 1,
     statut: 'actif'
   });
 

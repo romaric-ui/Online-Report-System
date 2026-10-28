@@ -1,513 +1,263 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { useSession, signOut } from 'next-auth/react';
-import { 
-  FileText, 
-  CheckCircle, 
-  XCircle, 
-  Clock, 
-  Eye, 
-  Filter,
-  Search,
-  Calendar,
-  User,
-  TrendingUp,
-  Download,
-  ChevronLeft,
-  ChevronRight
-} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Search, FileText, Clock, CheckCircle, XCircle, Eye } from 'lucide-react';
+import Modal from '../../components/Modal';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, Panneau, Pastille } from '../../components/app/AppKit';
+import { fmtDate, fmtDateHeure, Info, Pagination, STATUT_RAPPORT, statutRapport } from '../../components/admin/AdminKit';
+import { rafraichirCompteursAdmin } from '../../components/admin/AdminLayout';
+
+const PAR_PAGE = 10;
+const enAttente = (r) => !r.statut || r.statut === 'en_attente';
+const createur = (r) => `${r.createur_prenom || ''} ${r.createur_nom || ''}`.trim() || '—';
+
+function Texte({ titre, children }) {
+  if (!children) return null;
+  return (
+    <div>
+      <h3 className="font-data text-[12px] uppercase tracking-[0.08em] text-app-faint">{titre}</h3>
+      <p className="mt-1 text-[15px] text-app-text whitespace-pre-wrap break-words">{children}</p>
+    </div>
+  );
+}
 
 export default function AdminReportsPage() {
-  const router = useRouter();
-  const { data: session, status } = useSession();
   const [reports, setReports] = useState([]);
-  const [filteredReports, setFilteredReports] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('tous');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [selectedReport, setSelectedReport] = useState(null);
-  const [validationModal, setValidationModal] = useState(false);
-  const [validationType, setValidationType] = useState('valide');
+  const [error, setError] = useState('');
+  const [succes, setSucces] = useState('');
+  const [search, setSearch] = useState('');
+  const [statut, setStatut] = useState('');
+  const [page, setPage] = useState(1);
 
-  useEffect(() => {
-    if (status === 'loading') return;
-    
-    if (status === 'unauthenticated') {
-      router.push('/');
-      return;
-    }
-
-    if (session?.user?.role !== 'admin') {
-      router.push('/dashboard');
-      return;
-    }
-  }, [session, status, router]);
+  const [fiche, setFiche] = useState(null);
+  const [decision, setDecision] = useState(null); // { report, type: 'valide' | 'rejete' }
   const [commentaire, setCommentaire] = useState('');
-  const [processing, setProcessing] = useState(false);
-  
-  const reportsPerPage = 10;
+  const [enCours, setEnCours] = useState(false);
+  const [decisionErreur, setDecisionErreur] = useState('');
 
-  useEffect(() => {
-    fetchReports();
-  }, []);
-
-  useEffect(() => {
-    filterReports();
-  }, [reports, searchTerm, statusFilter]);
-
-  const fetchReports = async () => {
+  const charger = useCallback(async () => {
+    setError('');
     try {
-      const response = await fetch('/api/admin/reports');
-      
-      if (response.status === 401) {
-        // Non authentifié - rediriger vers la page de connexion
-        router.push('/?login=required');
-        return;
-      }
-      
-      if (response.status === 403) {
-        // Pas les droits admin
-        router.push('/');
-        return;
-      }
-      
-      const data = await response.json();
-      
-      if (response.ok) {
-        setReports(data.reports || []);
-      } else {
-        console.error('Erreur:', data.error);
-      }
-    } catch (error) {
-      console.error('Erreur chargement rapports:', error);
+      const res = await fetch('/api/admin/reports');
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Impossible de charger les rapports');
+      setReports(json.data?.reports || []);
+    } catch (err) {
+      setError(err.message || 'Erreur de chargement');
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  useEffect(() => { charger(); }, [charger]);
+
+  const filtres = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return reports.filter((r) =>
+      (!q || [r.nom_chantier, r.numero_rapport, r.numero_affaire, r.createur_nom, r.createur_prenom]
+        .some((v) => (v || '').toLowerCase().includes(q)))
+      && (!statut || (r.statut || 'en_attente') === statut));
+  }, [reports, search, statut]);
+
+  useEffect(() => { setPage(1); }, [search, statut]);
+
+  const totalPages = Math.max(1, Math.ceil(filtres.length / PAR_PAGE));
+  const pageCourante = Math.min(page, totalPages);
+  const visibles = filtres.slice((pageCourante - 1) * PAR_PAGE, pageCourante * PAR_PAGE);
+
+  const kpi = {
+    total: reports.length,
+    attente: reports.filter(enAttente).length,
+    valides: reports.filter((r) => r.statut === 'valide').length,
+    rejetes: reports.filter((r) => r.statut === 'rejete').length,
   };
 
-  const filterReports = () => {
-    let filtered = [...reports];
-
-    // Filtre par recherche
-    if (searchTerm) {
-      filtered = filtered.filter(report =>
-        report.nom_chantier?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        report.numero_rapport?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        report.createur_nom?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        report.createur_prenom?.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-    }
-
-    // Filtre par statut
-    if (statusFilter !== 'tous') {
-      filtered = filtered.filter(report => {
-        const statut = report.statut || 'en_attente';
-        return statut === statusFilter;
-      });
-    }
-
-    setFilteredReports(filtered);
-    setCurrentPage(1);
+  const ouvrirDecision = (report, type) => {
+    setFiche(null);
+    setSucces('');
+    setCommentaire('');
+    setDecisionErreur('');
+    setDecision({ report, type });
   };
 
-  const handleValidation = async () => {
-    if (!selectedReport) return;
+  const fermerDecision = () => { if (!enCours) setDecision(null); };
 
-    setProcessing(true);
+  const confirmerDecision = async (e) => {
+    e.preventDefault();
+    if (decision.type === 'rejete' && !commentaire.trim()) {
+      setDecisionErreur('Indiquez la raison du rejet : elle est envoyée à l’auteur du rapport.');
+      return;
+    }
+    setEnCours(true);
+    setDecisionErreur('');
     try {
-      const response = await fetch('/api/admin/reports', {
+      const res = await fetch('/api/admin/reports', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id_rapport: selectedReport.id_rapport,
-          statut: validationType,
-          commentaire_admin: commentaire
-        })
+        body: JSON.stringify({ id_rapport: decision.report.id_rapport, statut: decision.type, commentaire_admin: commentaire.trim() }),
       });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        // Mettre à jour la liste
-        await fetchReports();
-        
-        // Fermer le modal
-        setValidationModal(false);
-        setSelectedReport(null);
-        setCommentaire('');
-        
-        // Notification succès
-        alert(`Rapport ${validationType === 'valide' ? 'validé' : 'rejeté'} avec succès!`);
-      } else {
-        alert('Erreur lors du traitement du rapport');
-      }
-    } catch (error) {
-      console.error('Erreur validation:', error);
-      alert('Erreur lors de la validation');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Le rapport n’a pas pu être traité.');
+      const verbe = decision.type === 'valide' ? 'validé' : 'rejeté';
+      setSucces(json.data?.emailSent
+        ? `Rapport ${verbe}. Son auteur a été prévenu par email.`
+        : `Rapport ${verbe}. L’email de notification n’a pas pu être envoyé.`);
+      setDecision(null);
+      await charger();
+      rafraichirCompteursAdmin();
+    } catch (err) {
+      setDecisionErreur(err.message || 'Erreur inattendue');
     } finally {
-      setProcessing(false);
+      setEnCours(false);
     }
   };
 
-  const openValidationModal = (report, type) => {
-    setSelectedReport(report);
-    setValidationType(type);
-    setValidationModal(true);
-  };
-
-  const getStatutBadge = (statut) => {
-    const statutActuel = statut || 'en_attente';
-    
-    const badges = {
-      'en_attente': {
-        bg: 'bg-orange-100',
-        text: 'text-orange-600',
-        icon: Clock,
-        label: 'En attente'
-      },
-      'valide': {
-        bg: 'bg-green-100',
-        text: 'text-green-600',
-        icon: CheckCircle,
-        label: 'Validé'
-      },
-      'rejete': {
-        bg: 'bg-red-100',
-        text: 'text-red-600',
-        icon: XCircle,
-        label: 'Rejeté'
-      }
-    };
-
-    const badge = badges[statutActuel];
-    const Icon = badge.icon;
-
-    return (
-      <span className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-medium ${badge.bg} ${badge.text}`}>
-        <Icon className="w-4 h-4" />
-        {badge.label}
-      </span>
-    );
-  };
-
-  const stats = {
-    total: reports.length,
-    pending: reports.filter(r => !r.statut || r.statut === 'en_attente').length,
-    validated: reports.filter(r => r.statut === 'valide').length,
-    rejected: reports.filter(r => r.statut === 'rejete').length
-  };
-
-  // Pagination
-  const indexOfLastReport = currentPage * reportsPerPage;
-  const indexOfFirstReport = indexOfLastReport - reportsPerPage;
-  const currentReports = filteredReports.slice(indexOfFirstReport, indexOfLastReport);
-  const totalPages = Math.ceil(filteredReports.length / reportsPerPage);
-
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-indigo-600"></div>
-      </div>
-    );
-  }
+  const boutonsDecision = (r) => enAttente(r) && (
+    <>
+      <button type="button" onClick={() => ouvrirDecision(r, 'rejete')} className="btn btn-soft">
+        <XCircle className="w-4 h-4" aria-hidden="true" /> Rejeter
+      </button>
+      <button type="button" onClick={() => ouvrirDecision(r, 'valide')} className="btn btn-primary">
+        <CheckCircle className="w-4 h-4" aria-hidden="true" /> Valider
+      </button>
+    </>
+  );
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-blue-50 p-6">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="mb-8">
-          <button
-            onClick={() => router.push('/admin/dashboard')}
-            className="flex items-center gap-2 text-slate-600 hover:text-indigo-600 mb-4 transition-colors"
-          >
-            <ChevronLeft className="w-5 h-5" />
-            Retour au dashboard
-          </button>
-          
-          <h1 className="text-4xl font-bold bg-gradient-to-r from-slate-900 to-slate-700 bg-clip-text text-transparent mb-2">
-            Gestion des Rapports
-          </h1>
-          <p className="text-slate-600">Validez ou rejetez les rapports soumis par les utilisateurs</p>
-        </div>
+    <>
+      <EnTetePage niveau="h1" titre="Rapports" description="Validez ou rejetez les rapports soumis : leur auteur est prévenu par email." />
 
-        {/* Statistiques */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-          <div className="bg-white rounded-3xl shadow-xl p-6 border border-slate-200">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-slate-600">Total</p>
-                <p className="text-3xl font-bold text-slate-900 mt-2">{stats.total}</p>
-              </div>
-              <div className="p-4 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl">
-                <FileText className="w-8 h-8 text-white" />
-              </div>
+      {error && <div className="mb-6"><Alerte action={<button type="button" onClick={charger} className="btn btn-soft">Réessayer</button>}>{error}</Alerte></div>}
+      {succes && <div className="mb-6"><Alerte ton="succes">{succes}</Alerte></div>}
+
+      {loading ? (
+        <Chargement texte="Chargement des rapports…" />
+      ) : (
+        <>
+          <GrilleKpi>
+            <Kpi icone={FileText} label="Rapports" valeur={kpi.total} />
+            <Kpi icone={Clock} label="En attente" valeur={kpi.attente} ton={kpi.attente > 0 ? 'accent' : 'neutre'} />
+            <Kpi icone={CheckCircle} label="Validés" valeur={kpi.valides} ton="ok" />
+            <Kpi icone={XCircle} label="Rejetés" valeur={kpi.rejetes} ton={kpi.rejetes > 0 ? 'alerte' : 'neutre'} />
+          </GrilleKpi>
+
+          <div className="flex flex-col sm:flex-row gap-3 mb-6">
+            <div className="relative flex-1">
+              <label htmlFor="adm-r-search" className="sr-only">Rechercher un rapport</label>
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-app-faint" aria-hidden="true" />
+              <input id="adm-r-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+                placeholder="Chantier, numéro ou auteur" className="input-neu pl-10" />
             </div>
-          </div>
-
-          <div className="bg-white rounded-3xl shadow-xl p-6 border border-slate-200">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-slate-600">En attente</p>
-                <p className="text-3xl font-bold text-orange-600 mt-2">{stats.pending}</p>
-              </div>
-              <div className="p-4 bg-gradient-to-br from-orange-500 to-amber-600 rounded-2xl">
-                <Clock className="w-8 h-8 text-white" />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-3xl shadow-xl p-6 border border-slate-200">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-slate-600">Validés</p>
-                <p className="text-3xl font-bold text-green-600 mt-2">{stats.validated}</p>
-              </div>
-              <div className="p-4 bg-gradient-to-br from-green-500 to-emerald-600 rounded-2xl">
-                <CheckCircle className="w-8 h-8 text-white" />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-3xl shadow-xl p-6 border border-slate-200">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-medium text-slate-600">Rejetés</p>
-                <p className="text-3xl font-bold text-red-600 mt-2">{stats.rejected}</p>
-              </div>
-              <div className="p-4 bg-gradient-to-br from-red-500 to-rose-600 rounded-2xl">
-                <XCircle className="w-8 h-8 text-white" />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Filtres et Recherche */}
-        <div className="bg-white rounded-3xl shadow-xl p-6 mb-8">
-          <div className="flex flex-col md:flex-row gap-4">
-            <div className="flex-1 relative">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-              <input
-                type="text"
-                placeholder="Rechercher par chantier, numéro ou créateur..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full pl-12 pr-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Filter className="w-5 h-5 text-slate-400" />
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-white"
-              >
-                <option value="tous">Tous les statuts</option>
-                <option value="en_attente">En attente</option>
-                <option value="valide">Validés</option>
-                <option value="rejete">Rejetés</option>
+            <div className="sm:w-56">
+              <label htmlFor="adm-r-statut" className="sr-only">Filtrer par statut</label>
+              <select id="adm-r-statut" value={statut} onChange={(e) => setStatut(e.target.value)} className="select-neu">
+                <option value="">Tous les statuts</option>
+                {Object.entries(STATUT_RAPPORT).map(([v, s]) => <option key={v} value={v}>{s.label}</option>)}
               </select>
             </div>
           </div>
-        </div>
 
-        {/* Table des rapports */}
-        <div className="bg-white rounded-3xl shadow-xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gradient-to-r from-slate-900 to-slate-700 text-white">
-                <tr>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">N° Rapport</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">Chantier</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">Créateur</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">Date création</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">Statut</th>
-                  <th className="px-6 py-4 text-center text-sm font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {currentReports.length > 0 ? (
-                  currentReports.map((report) => (
-                    <tr key={report.id_rapport} className="hover:bg-slate-50 transition-colors">
-                      <td className="px-6 py-4 text-sm font-medium text-slate-900">
-                        {report.numero_rapport}
-                      </td>
-                      <td className="px-6 py-4 text-sm text-slate-600">
-                        {report.nom_chantier}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
-                          <User className="w-4 h-4 text-slate-400" />
-                          <span className="text-sm text-slate-600">
-                            {report.createur_prenom} {report.createur_nom}
-                          </span>
+          {filtres.length === 0 ? (
+            search || statut ? (
+              <EtatVide icone={Search} titre="Aucun rapport trouvé" texte="Modifiez la recherche ou le filtre de statut."
+                action={<button type="button" onClick={() => { setSearch(''); setStatut(''); }} className="btn btn-soft">Effacer les filtres</button>} />
+            ) : (
+              <EtatVide icone={FileText} titre="Aucun rapport" texte="Les rapports créés par les utilisateurs apparaîtront ici." />
+            )
+          ) : (
+            <Panneau titre="Rapports" compteur={filtres.length} corps={false}>
+              <ul className="divide-y divide-app-border">
+                {visibles.map((r) => {
+                  const st = statutRapport(r.statut);
+                  return (
+                    <li key={r.id_rapport} className="flex flex-col lg:flex-row lg:items-center gap-3 px-5 py-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-[16px] font-semibold text-app-text truncate">{r.nom_chantier || 'Chantier sans nom'}</p>
+                          <Pastille ton={st.ton}>{st.label}</Pastille>
                         </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
-                          <Calendar className="w-4 h-4 text-slate-400" />
-                          <span className="text-sm text-slate-600">
-                            {new Date(report.date_creation).toLocaleDateString('fr-FR')}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        {getStatutBadge(report.statut)}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center justify-center gap-2">
-                          {(!report.statut || report.statut === 'en_attente') && (
-                            <>
-                              <button
-                                onClick={() => openValidationModal(report, 'valide')}
-                                className="p-2 bg-green-100 hover:bg-green-200 text-green-600 rounded-xl transition-colors"
-                                title="Valider"
-                              >
-                                <CheckCircle className="w-5 h-5" />
-                              </button>
-                              <button
-                                onClick={() => openValidationModal(report, 'rejete')}
-                                className="p-2 bg-red-100 hover:bg-red-200 text-red-600 rounded-xl transition-colors"
-                                title="Rejeter"
-                              >
-                                <XCircle className="w-5 h-5" />
-                              </button>
-                            </>
-                          )}
-                          <button
-                            onClick={() => router.push(`/dashboard?view=${report.id_rapport}`)}
-                            className="p-2 bg-blue-100 hover:bg-blue-200 text-blue-600 rounded-xl transition-colors"
-                            title="Voir détails"
-                          >
-                            <Eye className="w-5 h-5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan="6" className="px-6 py-12 text-center text-slate-500">
-                      Aucun rapport trouvé
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Pagination */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-between px-6 py-4 border-t border-slate-200">
-              <p className="text-sm text-slate-600">
-                Affichage {indexOfFirstReport + 1} à {Math.min(indexOfLastReport, filteredReports.length)} sur {filteredReports.length} rapports
-              </p>
-              
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                  disabled={currentPage === 1}
-                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-                
-                <div className="flex items-center gap-1">
-                  {[...Array(totalPages)].map((_, i) => (
-                    <button
-                      key={`page-${i + 1}`}
-                      onClick={() => setCurrentPage(i + 1)}
-                      className={`px-4 py-2 rounded-xl transition-colors ${
-                        currentPage === i + 1
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      {i + 1}
-                    </button>
-                  ))}
-                </div>
-                
-                <button
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                  disabled={currentPage === totalPages}
-                  className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
+                        <p className="mt-0.5 text-[14px] text-app-muted">
+                          <span className="font-data">{r.numero_rapport || 'Sans numéro'}</span> · {createur(r)} · {fmtDate(r.date_creation)}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2 shrink-0">
+                        <button type="button" onClick={() => setFiche(r)} className="btn btn-soft">
+                          <Eye className="w-4 h-4" aria-hidden="true" /> Voir
+                        </button>
+                        {boutonsDecision(r)}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <Pagination page={pageCourante} total={totalPages} onChange={setPage} libelle="Pages des rapports" />
+            </Panneau>
           )}
-        </div>
-      </div>
+        </>
+      )}
 
-      {/* Modal de validation */}
-      {validationModal && selectedReport && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-8">
-            <div className="flex items-center gap-4 mb-6">
-              {validationType === 'valide' ? (
-                <div className="p-3 bg-green-100 rounded-2xl">
-                  <CheckCircle className="w-8 h-8 text-green-600" />
-                </div>
-              ) : (
-                <div className="p-3 bg-red-100 rounded-2xl">
-                  <XCircle className="w-8 h-8 text-red-600" />
-                </div>
-              )}
-              <div>
-                <h2 className="text-2xl font-bold text-slate-900">
-                  {validationType === 'valide' ? 'Valider' : 'Rejeter'} le rapport
-                </h2>
-                <p className="text-sm text-slate-600 mt-1">
-                  {selectedReport.nom_chantier}
+      {/* Détail d'un rapport */}
+      <Modal isOpen={!!fiche} onClose={() => setFiche(null)} title={fiche ? `Rapport ${fiche.numero_rapport || ''}`.trim() : ''} size="lg">
+        {fiche && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-lg font-semibold text-app-text">{fiche.nom_chantier || 'Chantier sans nom'}</p>
+              <Pastille ton={statutRapport(fiche.statut).ton}>{statutRapport(fiche.statut).label}</Pastille>
+            </div>
+            <dl className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+              <Info label="Auteur">{createur(fiche)}</Info>
+              <Info label="Email"><span className="font-data text-[14px]">{fiche.createur_email}</span></Info>
+              <Info label="Créé le">{fmtDate(fiche.date_creation)}</Info>
+              <Info label="N° d’affaire">{fiche.numero_affaire}</Info>
+              <Info label="Date de visite">{fiche.date_visite ? fmtDate(fiche.date_visite) : null}</Info>
+              <Info label="Phase">{fiche.phase}</Info>
+              <Info label="Adresse">{fiche.adresse_chantier}</Info>
+            </dl>
+            <Texte titre="Objectifs et limites">{fiche.objectifs_limites}</Texte>
+            <Texte titre="Déroulement">{fiche.deroulement}</Texte>
+            <Texte titre="Conclusion">{fiche.conclusion}</Texte>
+            {!enAttente(fiche) && (
+              <div className="rounded-lg border border-app-border bg-app-subtle p-4 space-y-1">
+                <p className="text-[14px] text-app-muted">
+                  {fiche.statut === 'valide' ? 'Validé' : 'Rejeté'}
+                  {fiche.validateur_prenom || fiche.validateur_nom ? ` par ${fiche.validateur_prenom || ''} ${fiche.validateur_nom || ''}`.trimEnd() : ''}
+                  {fiche.date_validation ? ` le ${fmtDateHeure(fiche.date_validation)}` : ''}
                 </p>
+                {fiche.commentaire_admin && <p className="text-[15px] text-app-text whitespace-pre-wrap">{fiche.commentaire_admin}</p>}
               </div>
-            </div>
-
-            <div className="mb-6">
-              <label className="block text-sm font-medium text-slate-700 mb-2">
-                Commentaire {validationType === 'rejete' && '(obligatoire)'}
-              </label>
-              <textarea
-                value={commentaire}
-                onChange={(e) => setCommentaire(e.target.value)}
-                placeholder={`Ajoutez un commentaire pour ${validationType === 'valide' ? 'la validation' : 'le rejet'}...`}
-                rows="4"
-                className="w-full px-4 py-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-              />
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => {
-                  setValidationModal(false);
-                  setSelectedReport(null);
-                  setCommentaire('');
-                }}
-                disabled={processing}
-                className="flex-1 px-6 py-3 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded-xl font-medium transition-colors disabled:opacity-50"
-              >
-                Annuler
-              </button>
-              <button
-                onClick={handleValidation}
-                disabled={processing || (validationType === 'rejete' && !commentaire.trim())}
-                className={`flex-1 px-6 py-3 text-white rounded-xl font-medium transition-colors disabled:opacity-50 ${
-                  validationType === 'valide'
-                    ? 'bg-gradient-to-r from-green-500 to-emerald-600 hover:from-green-600 hover:to-emerald-700'
-                    : 'bg-gradient-to-r from-red-500 to-rose-600 hover:from-red-600 hover:to-rose-700'
-                }`}
-              >
-                {processing ? 'Traitement...' : 'Confirmer'}
-              </button>
+            )}
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
+              <button type="button" onClick={() => setFiche(null)} className="btn btn-soft">Fermer</button>
+              {boutonsDecision(fiche)}
             </div>
           </div>
-        </div>
-      )}
-    </div>
+        )}
+      </Modal>
+
+      {/* Validation ou rejet */}
+      <Modal isOpen={!!decision} onClose={fermerDecision} title={decision?.type === 'valide' ? 'Valider le rapport' : 'Rejeter le rapport'} size="md">
+        {decision && (
+          <form onSubmit={confirmerDecision} noValidate className="space-y-4">
+            <Alerte>{decisionErreur}</Alerte>
+            <p className="text-[15px] text-app-muted">
+              <strong className="text-app-text">{decision.report.nom_chantier || 'Chantier sans nom'}</strong>
+              {' · '}<span className="font-data">{decision.report.numero_rapport || 'Sans numéro'}</span>{' · '}{createur(decision.report)}
+            </p>
+            <Champ label={decision.type === 'rejete' ? 'Raison du rejet *' : 'Commentaire (facultatif)'} htmlFor="adm-r-commentaire"
+              aide="Ce texte figure dans l’email envoyé à l’auteur.">
+              <textarea id="adm-r-commentaire" rows={4} value={commentaire} onChange={(e) => { setCommentaire(e.target.value); setDecisionErreur(''); }}
+                maxLength={2000} className="textarea-neu" autoFocus />
+            </Champ>
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
+              <button type="button" onClick={fermerDecision} disabled={enCours} className="btn btn-soft">Annuler</button>
+              <button type="submit" disabled={enCours} className={decision.type === 'valide' ? 'btn btn-primary' : 'btn btn-danger'}>
+                {enCours ? 'Traitement…' : decision.type === 'valide' ? 'Valider le rapport' : 'Rejeter le rapport'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+    </>
   );
 }

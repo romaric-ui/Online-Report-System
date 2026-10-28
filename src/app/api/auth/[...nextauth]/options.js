@@ -157,8 +157,12 @@ export const authOptions = {
     async jwt({ token, user, trigger }) {
       try {
         if (user) {
+          // Connexion (identifiants, Google ou jeton) : seul moment où `user` est fourni
           const dbUser = await userRepo.findByEmail(user.email);
-          if (dbUser) applyDbUser(token, dbUser);
+          if (dbUser) {
+            applyDbUser(token, dbUser);
+            await userRepo.updateLastLogin(dbUser.id_utilisateur);
+          }
         } else if (
           token.userId &&
           (trigger === 'update' || Date.now() - (token.refreshedAt || 0) > TOKEN_REFRESH_MS)

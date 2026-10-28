@@ -23,7 +23,7 @@ async function requireAdmin() {
 
 async function handlePUT(request, { params }) {
   const session = await requireAdmin();
-  const { id } = params;
+  const { id } = await params;
   const idValidation = validateId(id, 'ID utilisateur');
   if (!idValidation.isValid) {
     throw new ValidationError(idValidation.error);
@@ -53,7 +53,7 @@ async function handlePUT(request, { params }) {
 
 async function handleDELETE(request, { params }) {
   const session = await requireAdmin();
-  const { id } = params;
+  const { id } = await params;
   const idValidation = validateId(id, 'ID utilisateur');
   if (!idValidation.isValid) {
     throw new ValidationError(idValidation.error);
