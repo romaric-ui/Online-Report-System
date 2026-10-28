@@ -6,7 +6,7 @@ import {
   ArrowDownCircle, ArrowUpCircle, ShieldCheck,
 } from 'lucide-react';
 import Modal from '../../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide } from '../../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie } from '../../../../components/app/AppKit';
 import { Etiquette, NavHse, Pastille } from '../../../../components/chantier/HseKit';
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
@@ -229,7 +229,7 @@ export default function StockSecuritePage({ params: paramsPromise }) {
 
   const ouvrirEdition = (a) => ouvrir('edit', a, {
     nom_article: a.nom_article, categorie: a.categorie, quantite_min: a.quantite_min, unite: a.unite,
-    emplacement: a.emplacement || '', etat: a.etat, date_peremption: a.date_peremption?.slice(0, 10) || '',
+    emplacement: a.emplacement || '', etat: a.etat, date_peremption: dateSaisie(a.date_peremption),
     frequence_verification_jours: a.frequence_verification_jours, notes: a.notes || '',
   });
 

@@ -1,35 +1,11 @@
 'use client';
 // Briques des pages Sécurité HSE d'un chantier : libellés, badges et navigation interne.
-// Les couleurs viennent des variables --st-* de globals.css (clair et sombre).
+// Pastille et Etiquette viennent d'AppKit (réexportées ici pour les pages HSE).
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { Etiquette, Pastille } from '../app/AppKit';
 
-const TONS = {
-  neutre:  'bg-[var(--st-neutre-bg)] text-[var(--st-neutre-fg)]',
-  cours:   'bg-[var(--st-cours-bg)] text-[var(--st-cours-fg)]',
-  attente: 'bg-[var(--st-attente-bg)] text-[var(--st-attente-fg)]',
-  ok:      'bg-[var(--st-ok-bg)] text-[var(--st-ok-fg)]',
-  alerte:  'bg-[var(--st-alerte-bg)] text-[var(--st-alerte-fg)]',
-};
-
-/** Pastille à couleur de statut. */
-export function Pastille({ ton = 'neutre', children, className = '' }) {
-  return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${TONS[ton] || TONS.neutre} ${className}`}>
-      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-current" />
-      {children}
-    </span>
-  );
-}
-
-/** Étiquette neutre (catégorie, type) : pas de couleur par valeur. */
-export function Etiquette({ children }) {
-  return (
-    <span className="inline-flex rounded border border-app-border-strong px-1.5 py-0.5 font-data text-[12px] font-medium text-app-muted whitespace-nowrap">
-      {children}
-    </span>
-  );
-}
+export { Pastille, Etiquette };
 
 export const TYPE_CHECKLIST = {
   quotidienne: 'Quotidienne',

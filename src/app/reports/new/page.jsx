@@ -4,7 +4,19 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import ReportForm from '../../components/ReportForm';
-import { Zap, Lock, CheckCircle } from 'lucide-react';
+import AppLayout from '../../components/AppLayout';
+import FenetreAbonnement from '../../components/app/FenetreAbonnement';
+import { Alerte, Chargement } from '../../components/app/AppKit';
+import { Zap } from 'lucide-react';
+
+const AVANTAGES_PRO = [
+  'Rapports d’inspection illimités',
+  'Personnalisation complète (logo, couleurs)',
+  'Modèles de rapports professionnels',
+  'Export PDF haute qualité',
+  'Historique complet',
+  'Assistance prioritaire',
+];
 
 export default function NewReportPage() {
   const router = useRouter();
@@ -13,6 +25,7 @@ export default function NewReportPage() {
   const [showPaywall, setShowPaywall] = useState(false);
   const [pendingFormData, setPendingFormData] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -42,6 +55,7 @@ export default function NewReportPage() {
 
   const submitReport = async (formData) => {
     setSaving(true);
+    setError('');
     try {
       const payload = {
         numero_affaire:    formData.noAffaire       || '',
@@ -80,40 +94,37 @@ export default function NewReportPage() {
 
       router.push('/dashboard');
     } catch (err) {
-      alert(err.message || 'Erreur inattendue');
+      setError(err.message || 'Erreur inattendue');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setSaving(false);
     }
   };
 
   if (status === 'loading' || !session) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
+    return <AppLayout><Chargement /></AppLayout>;
   }
 
+  const restants = Math.max(0, 1 - (limiteInfo?.nb_rapports || 0));
+
   return (
-    <>
-      {/* Bannière Pro pour comptes particuliers */}
+    <AppLayout>
+      {/* Bannière plan gratuit (comptes particuliers) */}
       {!session?.user?.entrepriseId && limiteInfo && !limiteInfo.is_abonne && (
-        <div className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Zap className="w-5 h-5" />
-            <span className="text-sm font-medium">
-              {limiteInfo.limite_atteinte
-                ? 'Limite gratuite atteinte — passez au Pro pour continuer'
-                : `Plan gratuit — ${1 - (limiteInfo.nb_rapports || 0)} rapport gratuit restant`
-              }
-            </span>
-          </div>
-          <button
-            onClick={() => setShowPaywall(true)}
-            className="shrink-0 px-4 py-1.5 bg-white text-indigo-600 rounded-full text-sm font-semibold hover:bg-indigo-50 transition-all"
-          >
-            Passer au Pro
-          </button>
+        <div className="max-w-7xl mx-auto mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-app-border bg-app-accent-soft px-5 py-3">
+          <p className="flex items-center gap-3 text-[15px] font-medium text-app-text">
+            <Zap className="w-5 h-5 shrink-0 text-app-accent-text" aria-hidden="true" />
+            {limiteInfo.limite_atteinte
+              ? 'Limite gratuite atteinte : passez au Pro pour continuer.'
+              : `Plan gratuit : ${restants} rapport gratuit restant.`}
+          </p>
+          <button type="button" onClick={() => setShowPaywall(true)} className="btn btn-primary shrink-0">Passer au Pro</button>
+        </div>
+      )}
+
+      {(error || saving) && (
+        <div className="max-w-7xl mx-auto mb-5">
+          {error ? <Alerte>{error}</Alerte> : <Alerte ton="info">Enregistrement du rapport…</Alerte>}
         </div>
       )}
 
@@ -122,60 +133,12 @@ export default function NewReportPage() {
         onCancel={() => router.push('/dashboard')}
       />
 
-      {/* Modal Paywall */}
-      {showPaywall && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-[2rem] shadow-2xl max-w-md w-full p-8">
-            <div className="text-center mb-6">
-              <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Zap className="w-8 h-8 text-indigo-600" />
-              </div>
-              <h3 className="text-2xl font-bold text-gray-900 mb-2">Passez au plan Pro</h3>
-              <p className="text-gray-500 text-sm">
-                Vous avez utilisé votre rapport gratuit. Abonnez-vous pour créer des rapports illimités.
-              </p>
-            </div>
-
-            <div className="space-y-3 mb-6">
-              {[
-                'Rapports d\'inspection illimités',
-                'Personnalisation complète (logo, couleurs)',
-                'Templates de rapports professionnels',
-                'Export PDF haute qualité',
-                'Historique complet',
-                'Support prioritaire',
-              ].map((feature) => (
-                <div key={feature} className="flex items-center gap-3">
-                  <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
-                  <span className="text-sm text-gray-700">{feature}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="text-center mb-6">
-              <span className="text-4xl font-bold text-indigo-600">9€</span>
-              <span className="text-gray-500">/mois</span>
-              <p className="text-xs text-gray-400 mt-1">Sans engagement — annulable à tout moment</p>
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                onClick={() => { setShowPaywall(false); setPendingFormData(null); }}
-                className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold transition-all"
-              >
-                Plus tard
-              </button>
-              <button
-                onClick={() => router.push('/abonnement-particulier')}
-                className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold transition-all shadow-lg"
-              >
-                S'abonner — 9€/mois
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+      <FenetreAbonnement
+        isOpen={showPaywall}
+        onClose={() => { setShowPaywall(false); setPendingFormData(null); }}
+        intro="Vous avez utilisé votre rapport gratuit. Abonnez-vous pour créer des rapports sans limite."
+        avantages={AVANTAGES_PRO}
+      />
+    </AppLayout>
   );
 }
-  

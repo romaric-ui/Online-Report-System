@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { Plus, BookOpen, Sun, Cloud, CloudRain, CloudLightning, Wind, User } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie } from '../../../components/app/AppKit';
 
 const METEO_OPTIONS = [
   { value: 'ensoleille', label: 'Ensoleillé', Icone: Sun },
@@ -14,7 +14,7 @@ const METEO_OPTIONS = [
 ];
 
 const FORM_VIDE = () => ({
-  date_journal: new Date().toISOString().slice(0, 10),
+  date_journal: dateSaisie(new Date()),
   meteo: 'ensoleille',
   resume: '',
   travaux_realises: '',

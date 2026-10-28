@@ -2,21 +2,34 @@
 
 import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { useRouter } from 'next/navigation';
 import AppLayout from '../components/AppLayout';
-import {
-  Settings, Upload, Save, Loader2, CheckCircle2,
-  Building2, Palette, FileText, Phone, Mail, Globe, MapPin,
-  Lock, Zap, CheckCircle, User,
-} from 'lucide-react';
+import FenetreAbonnement from '../components/app/FenetreAbonnement';
+import { Alerte, Champ, Chargement, EnTetePage, Panneau } from '../components/app/AppKit';
+import { Upload, Save, Loader2, CheckCircle2, Building2, Lock, Zap } from 'lucide-react';
+
+const COULEUR_DEFAUT = '#2563eb';
+
+const AVANTAGES_PRO = [
+  'Logo personnalisé sur tous les rapports',
+  'Modèles de rapports professionnels BTP',
+  'Polices et mise en page avancées',
+  'Rapports illimités',
+  'Assistance prioritaire',
+];
+
+const FONCTIONS_PRO = [
+  { label: 'Logo personnalisé', desc: 'Votre logo sur tous les rapports' },
+  { label: 'Modèles de rapports', desc: 'Des mises en page professionnelles prêtes à l’emploi' },
+  { label: 'Polices personnalisées', desc: 'La typographie de votre choix' },
+  { label: 'Mise en page avancée', desc: 'L’ordre des sections de vos rapports' },
+];
 
 export default function ParametresPage() {
   const { data: session, status } = useSession();
-  const router = useRouter();
   const isParticulier = !session?.user?.entrepriseId;
 
   const [form, setForm] = useState({
-    nom: '', logo_url: '', couleur_principale: '#2563eb',
+    nom: '', logo_url: '', couleur_principale: COULEUR_DEFAUT,
     pied_page_rapport: '', adresse: '', telephone: '',
     email_contact: '', site_web: '',
   });
@@ -28,36 +41,37 @@ export default function ParametresPage() {
   const [showPaywall, setShowPaywall] = useState(false);
 
   useEffect(() => {
-    if (status === 'unauthenticated') { router.push('/'); return; }
-    if (status === 'authenticated') fetchParametres();
-  }, [status]);
-
-  const fetchParametres = async () => {
-    try {
-      if (!session?.user?.entrepriseId) {
-        // Compte particulier — charger depuis le profil utilisateur
-        const res = await fetch('/api/profil');
-        const json = await res.json();
-        if (json.success && json.data) {
-          setForm(prev => ({
-            ...prev,
-            nom: json.data.prenom + ' ' + json.data.nom,
-            couleur_principale: json.data.couleur_rapport || '#2563eb',
-            pied_page_rapport: json.data.pied_page_rapport || '',
-          }));
+    if (status !== 'authenticated') return;
+    const fetchParametres = async () => {
+      try {
+        if (!session?.user?.entrepriseId) {
+          // Compte particulier : réglages lus dans le profil
+          const res = await fetch('/api/profil');
+          const json = await res.json();
+          if (json.success && json.data) {
+            setForm((prev) => ({
+              ...prev,
+              nom: `${json.data.prenom} ${json.data.nom}`,
+              couleur_principale: json.data.couleur_rapport || COULEUR_DEFAUT,
+              pied_page_rapport: json.data.pied_page_rapport || '',
+            }));
+          }
+        } else {
+          const res = await fetch('/api/parametres');
+          const json = await res.json();
+          if (json.success && json.data) setForm((prev) => ({ ...prev, ...json.data }));
         }
-      } else {
-        const res = await fetch('/api/parametres');
-        const json = await res.json();
-        if (json.success && json.data) {
-          setForm(prev => ({ ...prev, ...json.data }));
-        }
+      } catch {
+        setError('Impossible de charger les paramètres.');
+      } finally {
+        setLoading(false);
       }
-    } catch {}
-    finally { setLoading(false); }
-  };
+    };
+    fetchParametres();
+  }, [status, session?.user?.entrepriseId]);
 
-  const handleSave = async () => {
+  const handleSave = async (e) => {
+    e?.preventDefault();
     setSaving(true); setError(''); setSaved(false);
     try {
       const res = await fetch('/api/parametres', {
@@ -66,11 +80,11 @@ export default function ParametresPage() {
         body: JSON.stringify(form),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error?.message || 'Erreur');
+      if (!res.ok) throw new Error(json.error?.message || 'Erreur lors de l’enregistrement');
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
-    } catch (e) {
-      setError(e.message);
+    } catch (err) {
+      setError(err.message);
     } finally {
       setSaving(false);
     }
@@ -80,303 +94,191 @@ export default function ParametresPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     setUploading(true);
+    setError('');
     try {
       const fd = new FormData();
       fd.append('logo', file);
       const res = await fetch('/api/uploads/logo', { method: 'POST', body: fd });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error?.message || 'Erreur upload');
-      setForm(prev => ({ ...prev, logo_url: json.data.logo_url }));
-    } catch (e) {
-      setError(e.message);
+      if (!res.ok) throw new Error(json.error?.message || 'Erreur lors de l’envoi du logo');
+      setForm((prev) => ({ ...prev, logo_url: json.data.logo_url }));
+    } catch (err) {
+      setError(err.message);
     } finally {
       setUploading(false);
+      e.target.value = '';
     }
   };
 
-  const set = (key, val) => setForm(prev => ({ ...prev, [key]: val }));
+  const set = (key) => (e) => setForm((prev) => ({ ...prev, [key]: e.target.value }));
+  const couleur = form.couleur_principale || COULEUR_DEFAUT;
 
-  if (loading) return (
-    <AppLayout>
-      <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
-      </div>
-    </AppLayout>
-  );
+  if (loading) {
+    return <AppLayout><Chargement texte="Chargement des paramètres…" /></AppLayout>;
+  }
 
   return (
     <AppLayout>
-      <div className="max-w-3xl mx-auto p-6 space-y-6">
-
-        {/* Header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-3 rounded-2xl text-white" style={{ background: form.couleur_principale || '#2563eb' }}>
-              <Settings className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold" style={{ color: 'var(--text-primary)' }}>Paramètres</h1>
-              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-                {isParticulier ? 'Personnalisez vos rapports d\'inspection' : 'Personnalisez votre entreprise et vos rapports'}
-              </p>
-            </div>
-          </div>
-          <button
-            onClick={handleSave}
-            disabled={saving}
-            className="inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-white font-semibold transition disabled:opacity-60"
-            style={{ background: form.couleur_principale || '#2563eb' }}
-          >
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : saved ? <CheckCircle2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-            {saving ? 'Enregistrement...' : saved ? 'Enregistré !' : 'Enregistrer'}
-          </button>
-        </div>
-
-        {error && (
-          <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-sm">{error}</div>
-        )}
-
-        {/* Bannière upgrade pour particuliers */}
-        {isParticulier && (
-          <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-50 to-purple-50 border border-indigo-200 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <Zap className="w-5 h-5 text-indigo-600 shrink-0" />
-              <div>
-                <p className="font-semibold text-indigo-700 text-sm">Plan gratuit</p>
-                <p className="text-xs text-indigo-500">Passez au Pro pour débloquer logo, templates et personnalisation complète</p>
-              </div>
-            </div>
-            <button
-              onClick={() => setShowPaywall(true)}
-              className="shrink-0 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold transition"
-            >
-              Passer au Pro
+      <form onSubmit={handleSave} className="max-w-3xl">
+        <EnTetePage
+          niveau="h1"
+          titre="Paramètres"
+          description={isParticulier ? 'Personnalisez vos rapports d’inspection.' : 'L’identité de votre entreprise et l’apparence de vos rapports PDF.'}
+          actions={(
+            <button type="submit" disabled={saving} className="btn btn-primary">
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : saved ? <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> : <Save className="w-4 h-4" aria-hidden="true" />}
+              {saving ? 'Enregistrement…' : saved ? 'Enregistré' : 'Enregistrer'}
             </button>
-          </div>
-        )}
+          )}
+        />
 
-        {/* Infos personnelles (compte particulier) */}
-        {isParticulier && (
-          <div className="p-6 rounded-2xl border space-y-5" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}>
-            <div className="flex items-center gap-2 mb-2">
-              <User className="w-5 h-5 text-blue-500" />
-              <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Informations personnelles</h2>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Nom affiché dans les rapports</label>
-              <input
-                type="text"
-                value={form.nom || ''}
-                onChange={e => set('nom', e.target.value)}
-                className="input-neu w-full"
-                placeholder="Votre nom complet"
-              />
-            </div>
-          </div>
-        )}
+        <div className="space-y-6">
+          <Alerte>{error}</Alerte>
+          {saved && <Alerte ton="succes">Paramètres enregistrés.</Alerte>}
 
-        {/* Identité entreprise (compte entreprise seulement) */}
-        {!isParticulier && (
-          <div className="p-6 rounded-2xl border space-y-5" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}>
-            <div className="flex items-center gap-2 mb-2">
-              <Building2 className="w-5 h-5 text-blue-500" />
-              <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Identité de l'entreprise</h2>
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>Nom de l'entreprise</label>
-              <input type="text" value={form.nom || ''} onChange={e => set('nom', e.target.value)}
-                className="input-neu w-full" placeholder="Nom affiché dans les rapports PDF" />
-            </div>
-            <div>
-              <label className="block text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Logo</label>
-              <div className="flex items-center gap-4">
-                {form.logo_url ? (
-                  <div className="w-24 h-16 rounded-xl border flex items-center justify-center overflow-hidden" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-base)' }}>
-                    <img src={form.logo_url} alt="Logo" className="max-w-full max-h-full object-contain" />
-                  </div>
-                ) : (
-                  <div className="w-24 h-16 rounded-xl border flex items-center justify-center" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-base)' }}>
-                    <Building2 className="w-8 h-8" style={{ color: 'var(--text-muted)' }} />
-                  </div>
-                )}
+          {/* Bannière plan gratuit (particuliers) */}
+          {isParticulier && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-xl border border-app-border bg-app-accent-soft px-5 py-4">
+              <div className="flex items-start gap-3">
+                <Zap className="w-5 h-5 shrink-0 mt-0.5 text-app-accent-text" aria-hidden="true" />
                 <div>
-                  <label className="inline-flex items-center gap-2 cursor-pointer rounded-2xl border px-4 py-2.5 text-sm font-medium transition hover:bg-blue-50 hover:border-blue-300"
-                    style={{ borderColor: 'var(--border-color)', color: 'var(--text-primary)' }}>
-                    {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                    {uploading ? 'Upload...' : 'Choisir un logo'}
-                    <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload} className="hidden" />
-                  </label>
-                  <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>PNG, JPG ou WebP — 2 Mo max.</p>
+                  <p className="text-[15px] font-semibold text-app-text">Plan gratuit</p>
+                  <p className="text-[14px] text-app-muted">Passez au Pro pour ajouter votre logo, choisir un modèle et personnaliser vos rapports.</p>
                 </div>
-                {form.logo_url && (
-                  <button onClick={() => set('logo_url', '')} className="text-xs text-red-500 hover:underline">Supprimer</button>
-                )}
               </div>
+              <button type="button" onClick={() => setShowPaywall(true)} className="btn btn-primary shrink-0">Passer au Pro</button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  <MapPin className="w-3.5 h-3.5 inline mr-1" />Adresse
-                </label>
-                <input type="text" value={form.adresse || ''} onChange={e => set('adresse', e.target.value)}
-                  className="input-neu w-full" placeholder="Adresse de l'entreprise" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  <Phone className="w-3.5 h-3.5 inline mr-1" />Téléphone
-                </label>
-                <input type="text" value={form.telephone || ''} onChange={e => set('telephone', e.target.value)}
-                  className="input-neu w-full" placeholder="+229 XX XX XX XX" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  <Mail className="w-3.5 h-3.5 inline mr-1" />Email de contact
-                </label>
-                <input type="email" value={form.email_contact || ''} onChange={e => set('email_contact', e.target.value)}
-                  className="input-neu w-full" placeholder="contact@monentreprise.com" />
-              </div>
-              <div>
-                <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-                  <Globe className="w-3.5 h-3.5 inline mr-1" />Site web
-                </label>
-                <input type="text" value={form.site_web || ''} onChange={e => set('site_web', e.target.value)}
-                  className="input-neu w-full" placeholder="https://monentreprise.com" />
-              </div>
-            </div>
-          </div>
-        )}
+          )}
 
-        {/* Personnalisation rapports — gratuit pour tous */}
-        <div className="p-6 rounded-2xl border space-y-5" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-color)' }}>
-          <div className="flex items-center gap-2 mb-2">
-            <Palette className="w-5 h-5 text-purple-500" />
-            <h2 className="font-semibold" style={{ color: 'var(--text-primary)' }}>Personnalisation des rapports PDF</h2>
-          </div>
+          {isParticulier ? (
+            <Panneau titre="Informations personnelles">
+              <Champ label="Nom affiché dans les rapports" htmlFor="pa-nom">
+                <input id="pa-nom" type="text" value={form.nom || ''} onChange={set('nom')} className="input-neu" placeholder="Votre nom complet" />
+              </Champ>
+            </Panneau>
+          ) : (
+            <Panneau titre="Identité de l’entreprise">
+              <div className="space-y-5">
+                <Champ label="Nom de l’entreprise" htmlFor="pa-nom" aide="Affiché dans l’en-tête des rapports PDF.">
+                  <input id="pa-nom" type="text" value={form.nom || ''} onChange={set('nom')} className="input-neu" />
+                </Champ>
 
-          <div>
-            <label className="block text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Couleur principale</label>
-            <div className="flex items-center gap-3">
-              <input type="color" value={form.couleur_principale || '#2563eb'}
-                onChange={e => set('couleur_principale', e.target.value)}
-                className="w-12 h-10 rounded-xl border cursor-pointer" style={{ borderColor: 'var(--border-color)' }} />
-              <input type="text" value={form.couleur_principale || '#2563eb'}
-                onChange={e => set('couleur_principale', e.target.value)}
-                className="input-neu w-36" placeholder="#2563eb" />
-              <div className="flex-1 h-10 rounded-xl flex items-center justify-center text-white text-sm font-medium"
-                style={{ background: form.couleur_principale || '#2563eb' }}>
-                Aperçu couleur
+                <div>
+                  <p className="input-neu-label">Logo</p>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <div className="w-28 h-16 rounded-lg border border-app-border bg-white flex items-center justify-center overflow-hidden">
+                      {form.logo_url
+                        ? <img src={form.logo_url} alt="Logo de l’entreprise" className="max-w-full max-h-full object-contain" />
+                        : <Building2 className="w-7 h-7 text-ardoise-500" aria-hidden="true" />}
+                    </div>
+                    <div>
+                      <label className="btn btn-soft cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-app-accent">
+                        {uploading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Upload className="w-4 h-4" aria-hidden="true" />}
+                        {uploading ? 'Envoi…' : form.logo_url ? 'Changer le logo' : 'Choisir un logo'}
+                        <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleLogoUpload} className="sr-only" />
+                      </label>
+                      <p className="mt-1 text-[13px] text-app-faint">PNG, JPG ou WebP, 2 Mo maximum.</p>
+                    </div>
+                    {form.logo_url && (
+                      <button type="button" onClick={() => setForm((p) => ({ ...p, logo_url: '' }))} className="text-[14px] font-semibold text-app-danger hover:underline">
+                        Retirer le logo
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Champ label="Adresse" htmlFor="pa-adresse">
+                    <input id="pa-adresse" type="text" value={form.adresse || ''} onChange={set('adresse')} className="input-neu" />
+                  </Champ>
+                  <Champ label="Téléphone" htmlFor="pa-tel">
+                    <input id="pa-tel" type="tel" value={form.telephone || ''} onChange={set('telephone')} className="input-neu" placeholder="+229 XX XX XX XX" />
+                  </Champ>
+                  <Champ label="Email de contact" htmlFor="pa-email">
+                    <input id="pa-email" type="email" value={form.email_contact || ''} onChange={set('email_contact')} className="input-neu" placeholder="contact@monentreprise.com" />
+                  </Champ>
+                  <Champ label="Site web" htmlFor="pa-site">
+                    <input id="pa-site" type="text" value={form.site_web || ''} onChange={set('site_web')} className="input-neu" placeholder="https://monentreprise.com" />
+                  </Champ>
+                </div>
               </div>
-            </div>
-          </div>
+            </Panneau>
+          )}
 
-          <div>
-            <label className="block text-sm font-medium mb-1" style={{ color: 'var(--text-secondary)' }}>
-              <FileText className="w-3.5 h-3.5 inline mr-1" />Pied de page des rapports
-            </label>
-            <input type="text" value={form.pied_page_rapport || ''} onChange={e => set('pied_page_rapport', e.target.value)}
-              className="input-neu w-full" placeholder="Ex: Mon Bureau BTP — Confidentiel" />
-          </div>
+          <Panneau titre="Rapports PDF">
+            <div className="space-y-5">
+              <div>
+                <label htmlFor="pa-couleur-texte" className="input-neu-label">Couleur des rapports</label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <input
+                    type="color"
+                    value={couleur}
+                    onChange={set('couleur_principale')}
+                    aria-label="Choisir la couleur dans la palette"
+                    className="w-12 h-11 rounded-lg border border-app-border bg-app-surface cursor-pointer"
+                  />
+                  <input id="pa-couleur-texte" type="text" value={couleur} onChange={set('couleur_principale')} className="input-neu w-36 font-data" placeholder={COULEUR_DEFAUT} />
+                </div>
+                <p className="mt-1 text-[13px] text-app-faint">Utilisée pour l’en-tête de vos rapports, pas pour l’application.</p>
+              </div>
 
-          {/* Aperçu */}
-          <div>
-            <p className="text-sm font-medium mb-2" style={{ color: 'var(--text-secondary)' }}>Aperçu de l'en-tête PDF</p>
-            <div className="rounded-xl overflow-hidden border" style={{ borderColor: 'var(--border-color)' }}>
-              <div className="p-4 text-white" style={{ background: form.couleur_principale || '#2563eb' }}>
-                <div className="flex items-center gap-3">
-                  {form.logo_url && <img src={form.logo_url} alt="Logo" className="h-8 object-contain" />}
-                  <div>
-                    <p className="font-bold text-sm">RAPPORT D'INSPECTION BTP</p>
-                    <p className="text-xs opacity-80">{form.nom || 'Votre nom'}</p>
+              <Champ label="Pied de page des rapports" htmlFor="pa-pied">
+                <input id="pa-pied" type="text" value={form.pied_page_rapport || ''} onChange={set('pied_page_rapport')} className="input-neu" placeholder="Par exemple : Mon bureau BTP, document confidentiel" />
+              </Champ>
+
+              {/* Aperçu : reproduit l'en-tête du PDF, donc la couleur choisie et du texte blanc, comme sur le document */}
+              <div>
+                <p className="input-neu-label">Aperçu de l’en-tête</p>
+                <div className="rounded-lg overflow-hidden border border-app-border">
+                  <div className="p-4 text-white" style={{ background: couleur }}>
+                    <div className="flex items-center gap-3">
+                      {form.logo_url && <img src={form.logo_url} alt="" className="h-8 object-contain" />}
+                      <div>
+                        <p className="font-bold text-[14px]">RAPPORT D’INSPECTION BTP</p>
+                        <p className="text-[13px] opacity-90">{form.nom || 'Votre nom'}</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="px-4 py-2.5 flex justify-between gap-4 bg-app-subtle text-[13px] text-app-muted">
+                    <span className="truncate">{form.pied_page_rapport || `${form.nom || 'Mon bureau'}, rapport d’inspection`}</span>
+                    <span className="font-data shrink-0">Page 1 / N</span>
                   </div>
                 </div>
               </div>
-              <div className="p-3 text-xs flex justify-between" style={{ background: 'var(--bg-base)', color: 'var(--text-muted)' }}>
-                <span>{form.pied_page_rapport || `${form.nom || 'Mon Bureau'} — Rapport d'inspection`}</span>
-                <span>Page 1 / N</span>
-              </div>
             </div>
-          </div>
-        </div>
+          </Panneau>
 
-        {/* Sections Pro verrouillées pour particuliers */}
-        {isParticulier && (
-          <div className="p-6 rounded-2xl border border-dashed space-y-4" style={{ borderColor: 'var(--border-color)', background: 'var(--bg-surface)' }}>
-            <div className="flex items-center gap-2">
-              <Lock className="w-5 h-5 text-gray-400" />
-              <h2 className="font-semibold text-gray-400">Fonctionnalités Pro</h2>
-              <span className="px-2 py-0.5 bg-indigo-100 text-indigo-600 text-xs font-bold rounded-full">PRO</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {[
-                { label: 'Logo personnalisé', desc: 'Ajoutez votre logo sur tous les rapports' },
-                { label: 'Templates de rapports', desc: 'Choisissez parmi des modèles professionnels' },
-                { label: 'Polices personnalisées', desc: 'Changez la typographie de vos rapports' },
-                { label: 'Mise en page avancée', desc: 'Réorganisez les sections de vos rapports' },
-              ].map(({ label, desc }) => (
-                <div key={label} className="p-4 rounded-xl border flex items-start gap-3 opacity-60"
-                  style={{ borderColor: 'var(--border-color)', background: 'var(--bg-base)' }}>
-                  <Lock className="w-4 h-4 text-gray-400 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>{label}</p>
-                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <button
-              onClick={() => setShowPaywall(true)}
-              className="w-full py-3 bg-gradient-to-r from-indigo-600 to-purple-600 text-white rounded-xl font-semibold text-sm hover:opacity-90 transition"
-            >
-              Débloquer toutes les fonctionnalités — 9€/mois
-            </button>
-          </div>
-        )}
-
-      </div>
-
-      {/* Modal Paywall */}
-      {showPaywall && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-[2rem] shadow-2xl max-w-md w-full p-8">
-            <div className="text-center mb-6">
-              <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Zap className="w-8 h-8 text-indigo-600" />
-              </div>
-              <h3 className="text-2xl font-bold text-gray-900 mb-2">Passez au plan Pro</h3>
-              <p className="text-gray-500 text-sm">Débloquez la personnalisation complète de vos rapports.</p>
-            </div>
-            <div className="space-y-3 mb-6">
-              {[
-                'Logo personnalisé sur tous les rapports',
-                'Templates professionnels BTP',
-                'Polices et mise en page avancées',
-                'Rapports illimités',
-                'Support prioritaire',
-              ].map((f) => (
-                <div key={f} className="flex items-center gap-3">
-                  <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
-                  <span className="text-sm text-gray-700">{f}</span>
-                </div>
-              ))}
-            </div>
-            <div className="text-center mb-6">
-              <span className="text-4xl font-bold text-indigo-600">9€</span>
-              <span className="text-gray-500">/mois</span>
-              <p className="text-xs text-gray-400 mt-1">Sans engagement — annulable à tout moment</p>
-            </div>
-            <div className="flex gap-3">
-              <button onClick={() => setShowPaywall(false)}
-                className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold transition">
-                Plus tard
+          {/* Fonctions Pro verrouillées (particuliers) */}
+          {isParticulier && (
+            <section className="rounded-xl border border-dashed border-app-border-strong bg-app-surface p-5 space-y-4">
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-app-text">
+                <Lock className="w-4 h-4 text-app-faint" aria-hidden="true" /> Fonctions du plan Pro
+              </h2>
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {FONCTIONS_PRO.map(({ label, desc }) => (
+                  <li key={label} className="flex items-start gap-3 rounded-lg border border-app-border bg-app-subtle p-4">
+                    <Lock className="w-4 h-4 shrink-0 mt-0.5 text-app-faint" aria-hidden="true" />
+                    <div>
+                      <p className="text-[15px] font-semibold text-app-text">{label}</p>
+                      <p className="text-[14px] text-app-muted">{desc}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              <button type="button" onClick={() => setShowPaywall(true)} className="btn btn-primary w-full">
+                Débloquer le plan Pro, 9&nbsp;€ par mois
               </button>
-              <button onClick={() => router.push('/abonnement-particulier')}
-                className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold transition shadow-lg">
-                S'abonner — 9€/mois
-              </button>
-            </div>
-          </div>
+            </section>
+          )}
         </div>
-      )}
+      </form>
+
+      <FenetreAbonnement
+        isOpen={showPaywall}
+        onClose={() => setShowPaywall(false)}
+        intro="Débloquez la personnalisation complète de vos rapports."
+        avantages={AVANTAGES_PRO}
+      />
     </AppLayout>
   );
 }

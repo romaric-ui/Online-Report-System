@@ -1,156 +1,25 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
-import { Search, Plus, Users, Phone, Briefcase, Save } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Search, Plus, Users, Phone, Euro, CalendarDays } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import Modal from '../components/Modal';
-import FormulaireOuvrier, { POSTES } from '../components/ressources/FormulaireOuvrier';
+import { Alerte, Chargement, EnTetePage, EtatVide, Pastille, useFenetreSaisie } from '../components/app/AppKit';
+import FormulaireOuvrier, { STATUT_OUVRIER } from '../components/ressources/FormulaireOuvrier';
 
-const STATUT_LABELS = {
-  actif:    'Actif',
-  inactif:  'Inactif',
-  en_conge: 'En congé',
-};
+const fmtDate = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 
-const STATUT_CLASSES = {
-  actif:    'bg-emerald-100 text-emerald-700 border-emerald-200',
-  inactif:  'bg-slate-100 text-slate-700 border-slate-200',
-  en_conge: 'bg-yellow-100 text-yellow-700 border-yellow-200',
-};
-
-// ── Formulaire édition ouvrier ────────────────────────────────────────────────
-function EditOuvrierForm({ ouvrier, onClose, onSaved }) {
-  const [values, setValues] = useState({
-    nom:          ouvrier.nom || '',
-    prenom:       ouvrier.prenom || '',
-    telephone:    ouvrier.telephone || '',
-    poste:        ouvrier.poste || '',
-    specialite:   ouvrier.specialite || '',
-    taux_horaire: ouvrier.taux_horaire || '',
-    statut:       ouvrier.statut || 'actif',
-    date_embauche: ouvrier.date_embauche?.slice(0, 10) || '',
-  });
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  const set = (f) => (e) => setValues((p) => ({ ...p, [f]: e.target.value }));
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!values.nom.trim() || !values.prenom.trim()) { setError('Le nom et le prénom sont requis.'); return; }
-    setSaving(true);
-    setError('');
-    try {
-      const res = await fetch(`/api/ouvriers/${ouvrier.id_ouvrier}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de la modification');
-      onSaved();
-    } catch (err) {
-      setError(err.message || 'Erreur inattendue');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!confirm(`Supprimer ${ouvrier.prenom} ${ouvrier.nom} ?`)) return;
-    try {
-      const res = await fetch(`/api/ouvriers/${ouvrier.id_ouvrier}`, { method: 'DELETE' });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de la suppression');
-      onSaved();
-    } catch (err) {
-      setError(err.message || 'Erreur inattendue');
-    }
-  };
-
-  const inputCls = 'w-full rounded-3xl border border-slate-200 bg-slate-50 px-4 py-3 text-slate-900 outline-none focus:border-indigo-500 text-sm';
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      {error && <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-red-700 text-sm">{error}</div>}
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Nom *</span>
-          <input value={values.nom} onChange={set('nom')} className={inputCls} required /></label>
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Prénom *</span>
-          <input value={values.prenom} onChange={set('prenom')} className={inputCls} required /></label>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Téléphone</span>
-          <input type="tel" value={values.telephone} onChange={set('telephone')} className={inputCls} /></label>
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Poste</span>
-          <select value={values.poste} onChange={set('poste')} className={inputCls}>
-            <option value="">— Sélectionner —</option>
-            {POSTES.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-        </label>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Statut</span>
-          <select value={values.statut} onChange={set('statut')} className={inputCls}>
-            <option value="actif">Actif</option>
-            <option value="inactif">Inactif</option>
-            <option value="en_conge">En congé</option>
-          </select>
-        </label>
-        <label className="space-y-1"><span className="text-sm font-medium text-slate-700">Taux horaire (€)</span>
-          <input type="number" step="0.01" value={values.taux_horaire} onChange={set('taux_horaire')} className={inputCls} /></label>
-      </div>
-
-      <div className="flex items-center justify-between gap-3 pt-2">
-        <button type="button" onClick={handleDelete} className="rounded-3xl border border-red-200 px-5 py-3 text-red-600 hover:bg-red-50 transition text-sm font-medium">
-          Supprimer
-        </button>
-        <button type="submit" disabled={saving} className="inline-flex items-center gap-2 rounded-3xl bg-indigo-600 px-6 py-3 text-white font-semibold shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition disabled:opacity-60 text-sm">
-          <Save className="w-4 h-4" />{saving ? 'Enregistrement...' : 'Enregistrer'}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-// ── Page principale ───────────────────────────────────────────────────────────
 export default function EquipesPage() {
-  const router = useRouter();
-  const { status } = useSession();
   const [ouvriers, setOuvriers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statut, setStatut] = useState('');
   const [selected, setSelected] = useState(null);
-  const [showAddModal, setShowAddModal] = useState(false);
+  const ajout = useFenetreSaisie('Abandonner l’ajout de l’ouvrier ?');
+  const edition = useFenetreSaisie('Abandonner les modifications ?');
 
-  // /equipes?ajout=1 (ancienne page /equipes/nouveau) ouvre directement le modal d'ajout
-  useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('ajout') !== '1') return;
-    window.history.replaceState(null, '', window.location.pathname);
-    setShowAddModal(true);
-  }, []);
-
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (status === 'unauthenticated') { router.push('/'); return; }
-    fetchOuvriers();
-  }, [status]);
-
-  useEffect(() => {
-    if (status === 'authenticated') {
-      const t = setTimeout(fetchOuvriers, 250);
-      return () => clearTimeout(t);
-    }
-  }, [search, statut]);
-
-  const fetchOuvriers = async () => {
+  const fetchOuvriers = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -166,123 +35,141 @@ export default function EquipesPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [search, statut]);
+
+  // Petit délai pour ne pas interroger l'API à chaque frappe
+  useEffect(() => {
+    const t = setTimeout(fetchOuvriers, 250);
+    return () => clearTimeout(t);
+  }, [fetchOuvriers]);
+
+  // /equipes?ajout=1 (ancienne page /equipes/nouveau) ouvre directement le modal d'ajout
+  const { ouvrir: ouvrirAjout } = ajout;
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('ajout') !== '1') return;
+    window.history.replaceState(null, '', window.location.pathname);
+    ouvrirAjout();
+  }, [ouvrirAjout]);
+
+  const ouvrirFiche = (o) => { setSelected(o); edition.ouvrir(); };
+  const apresEdition = () => { edition.terminer(); setSelected(null); fetchOuvriers(); };
+
+  const filtre = search || statut;
+  const actifs = ouvriers.filter((o) => o.statut === 'actif').length;
+  const boutonAjout = (
+    <button type="button" onClick={ajout.ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Ajouter un ouvrier</button>
+  );
 
   return (
     <AppLayout>
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-6 sm:py-8">
+      <EnTetePage
+        niveau="h1"
+        titre="Ouvriers"
+        description={loading || filtre
+          ? 'Les ouvriers de l’entreprise, à affecter ensuite aux chantiers.'
+          : `${ouvriers.length} ouvrier${ouvriers.length > 1 ? 's' : ''}, dont ${actifs} actif${actifs > 1 ? 's' : ''}. Affectez-les ensuite depuis l’onglet Équipe d’un chantier.`}
+        actions={boutonAjout}
+      />
 
-        {/* ── En-tête ── */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-6 sm:mb-8">
-          <div>
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold text-slate-900">Équipes</h1>
-            <p className="mt-1 text-sm text-slate-600">Gérez vos ouvriers et leur affectation aux chantiers.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowAddModal(true)}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-white font-semibold shadow-lg shadow-indigo-200 hover:bg-indigo-700 transition text-sm"
-          >
-            <Plus className="w-4 h-4" />
-            Ajouter un ouvrier
-          </button>
+      <div className="flex flex-col sm:flex-row gap-3 mb-6">
+        <div className="relative flex-1">
+          <label htmlFor="ou-search" className="sr-only">Rechercher un ouvrier</label>
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-app-faint" aria-hidden="true" />
+          <input
+            id="ou-search"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Nom, prénom ou poste"
+            className="input-neu pl-10"
+          />
         </div>
-
-        {/* ── Filtres ── */}
-        <div className="grid gap-3 sm:gap-4 sm:grid-cols-[1fr_auto] mb-6 sm:mb-8">
-          <div className="rounded-3xl bg-white p-4 sm:p-5 shadow-sm border border-slate-200 flex items-center gap-3">
-            <Search className="w-5 h-5 text-slate-400 shrink-0" />
-            <input
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Rechercher par nom, prénom ou poste"
-              className="w-full border-0 outline-none text-slate-900 placeholder:text-slate-400 text-sm"
-            />
-          </div>
-          <div className="rounded-3xl bg-white px-4 sm:px-5 py-3 shadow-sm border border-slate-200 flex items-center gap-3">
-            <label className="text-sm font-medium text-slate-700 shrink-0">Statut</label>
-            <select
-              value={statut}
-              onChange={(e) => setStatut(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-900 outline-none text-sm"
-            >
-              <option value="">Tous</option>
-              <option value="actif">Actif</option>
-              <option value="inactif">Inactif</option>
-              <option value="en_conge">En congé</option>
-            </select>
-          </div>
+        <div className="sm:w-56">
+          <label htmlFor="ou-filtre-statut" className="sr-only">Filtrer par statut</label>
+          <select id="ou-filtre-statut" value={statut} onChange={(e) => setStatut(e.target.value)} className="select-neu">
+            <option value="">Tous les statuts</option>
+            {Object.entries(STATUT_OUVRIER).map(([v, s]) => <option key={v} value={v}>{s.label}</option>)}
+          </select>
         </div>
-
-        {error && <div className="rounded-3xl bg-red-50 border border-red-200 p-4 text-red-700 mb-5 text-sm">{error}</div>}
-
-        {/* ── Contenu ── */}
-        {loading ? (
-          <div className="rounded-3xl bg-white p-8 shadow-sm border border-slate-200 text-center text-slate-600 text-sm">Chargement des ouvriers...</div>
-        ) : ouvriers.length === 0 ? (
-          <div className="rounded-3xl bg-white p-10 sm:p-12 shadow-sm border border-slate-200 text-center text-slate-600">
-            <Users className="mx-auto mb-4 h-12 w-12 text-slate-400" />
-            <p className="text-base font-semibold">Aucun ouvrier</p>
-            <p className="mt-2 text-sm text-slate-500">Ajoutez des ouvriers pour constituer vos équipes.</p>
-          </div>
-        ) : (
-          <div className="grid gap-4 sm:gap-6 sm:grid-cols-2 xl:grid-cols-3">
-            {ouvriers.map((o) => (
-              <button
-                key={o.id_ouvrier}
-                type="button"
-                onClick={() => setSelected(o)}
-                className="group text-left rounded-3xl bg-white p-5 sm:p-6 shadow-sm border border-slate-200 hover:shadow-lg transition"
-              >
-                <div className="flex items-start justify-between gap-4 mb-4">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold text-base shrink-0">
-                      {o.prenom.charAt(0)}{o.nom.charAt(0)}
-                    </div>
-                    <div>
-                      <p className="font-semibold text-slate-900 text-sm sm:text-base">{o.prenom} {o.nom}</p>
-                      {o.poste && <p className="text-xs text-slate-500">{o.poste}</p>}
-                    </div>
-                  </div>
-                  <span className={`inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold shrink-0 ${STATUT_CLASSES[o.statut] || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
-                    {STATUT_LABELS[o.statut] || o.statut}
-                  </span>
-                </div>
-
-                <div className="grid gap-2">
-                  {o.telephone && (
-                    <div className="flex items-center gap-2 text-sm text-slate-600">
-                      <Phone className="w-4 h-4 text-slate-400 shrink-0" />{o.telephone}
-                    </div>
-                  )}
-                  {o.taux_horaire && (
-                    <div className="flex items-center gap-2 text-sm text-slate-600">
-                      <Briefcase className="w-4 h-4 text-slate-400 shrink-0" />{parseFloat(o.taux_horaire).toFixed(2)} €/h
-                    </div>
-                  )}
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
-      {/* ── Modal ajout ── */}
-      <Modal isOpen={showAddModal} onClose={() => setShowAddModal(false)} title="Ajouter un ouvrier" size="md">
+      {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
+
+      {loading ? (
+        <Chargement texte="Chargement des ouvriers…" />
+      ) : ouvriers.length === 0 ? (
+        filtre ? (
+          <EtatVide icone={Search} titre="Aucun ouvrier trouvé" texte="Modifiez la recherche ou le filtre de statut."
+            action={<button type="button" onClick={() => { setSearch(''); setStatut(''); }} className="btn btn-soft">Effacer les filtres</button>} />
+        ) : (
+          <EtatVide icone={Users} titre="Aucun ouvrier" texte="Ajoutez vos ouvriers pour constituer les équipes de vos chantiers et suivre leurs heures."
+            action={boutonAjout} />
+        )
+      ) : (
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {ouvriers.map((o) => {
+            const st = STATUT_OUVRIER[o.statut];
+            return (
+              <li key={o.id_ouvrier}>
+                <button
+                  type="button"
+                  onClick={() => ouvrirFiche(o)}
+                  className="flex h-full w-full flex-col text-left rounded-xl bg-app-surface border border-app-border p-5 transition-colors hover:border-app-border-strong hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+                >
+                  <div className="flex items-start justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span aria-hidden="true" className="w-11 h-11 shrink-0 rounded-full border border-app-border bg-app-subtle flex items-center justify-center font-data text-[15px] font-semibold text-app-text">
+                        {(o.prenom?.[0] || '').toUpperCase()}{(o.nom?.[0] || '').toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-[17px] font-semibold leading-tight text-app-text truncate">{o.prenom} {o.nom}</p>
+                        <p className="text-[14px] text-app-muted truncate">{o.poste || 'Poste non renseigné'}{o.specialite ? ` · ${o.specialite}` : ''}</p>
+                      </div>
+                    </div>
+                    <Pastille ton={st?.ton}>{st?.label ?? o.statut}</Pastille>
+                  </div>
+
+                  <ul className="mt-auto space-y-1.5 text-[15px] text-app-muted">
+                    <li className="flex items-center gap-2">
+                      <Phone className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                      {o.telephone || 'Téléphone non renseigné'}
+                    </li>
+                    {o.taux_horaire && (
+                      <li className="flex items-center gap-2">
+                        <Euro className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                        {parseFloat(o.taux_horaire).toFixed(2).replace('.', ',')} € de l’heure
+                      </li>
+                    )}
+                    {o.date_embauche && (
+                      <li className="flex items-center gap-2">
+                        <CalendarDays className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                        Embauche&nbsp;: {fmtDate(o.date_embauche)}
+                      </li>
+                    )}
+                  </ul>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <Modal isOpen={ajout.ouvert} onClose={ajout.fermer} title="Ajouter un ouvrier" size="md">
         <FormulaireOuvrier
-          onCancel={() => setShowAddModal(false)}
-          onSaved={() => { setShowAddModal(false); fetchOuvriers(); }}
+          onModifie={ajout.onModifie}
+          onCancel={ajout.fermer}
+          onSaved={() => { ajout.terminer(); fetchOuvriers(); }}
         />
       </Modal>
 
-      {/* ── Modal édition ── */}
-      <Modal isOpen={!!selected} onClose={() => setSelected(null)} title="Modifier l'ouvrier" size="md">
+      <Modal isOpen={edition.ouvert && !!selected} onClose={edition.fermer} title={selected ? `${selected.prenom} ${selected.nom}` : ''} size="md">
         {selected && (
-          <EditOuvrierForm
+          <FormulaireOuvrier
             ouvrier={selected}
-            onClose={() => setSelected(null)}
-            onSaved={() => { setSelected(null); fetchOuvriers(); }}
+            onModifie={edition.onModifie}
+            onCancel={edition.fermer}
+            onSaved={apresEdition}
+            onSupprime={apresEdition}
           />
         )}
       </Modal>

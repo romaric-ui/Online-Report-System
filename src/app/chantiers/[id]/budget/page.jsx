@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { Wallet, Plus, Check, X, Receipt } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, dateSaisie } from '../../../components/app/AppKit';
 
 const CATEGORIE_LABELS = {
   materiaux: 'Matériaux',
@@ -27,7 +27,7 @@ function formatMontant(montant, devise = 'XOF') {
   return `${Math.round(parseFloat(montant) || 0).toLocaleString('fr-FR')} ${devise}`;
 }
 
-const aujourdhui = () => new Date().toISOString().slice(0, 10);
+const aujourdhui = () => dateSaisie(new Date());
 const DEPENSE_VIDE = () => ({ libelle: '', montant: '', date_depense: aujourdhui(), categorie: 'materiaux', fournisseur: '', notes: '' });
 
 export default function ChantierBudgetPage({ params: paramsPromise }) {

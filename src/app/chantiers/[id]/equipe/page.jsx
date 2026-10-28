@@ -3,10 +3,10 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { UserPlus, UserMinus, Users } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie } from '../../../components/app/AppKit';
 import FormulaireOuvrier from '../../../components/ressources/FormulaireOuvrier';
 
-const aujourdhui = () => new Date().toISOString().slice(0, 10);
+const aujourdhui = () => dateSaisie(new Date());
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
 export default function ChantierEquipePage({ params: paramsPromise }) {

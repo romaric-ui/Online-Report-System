@@ -1,9 +1,10 @@
 'use client';
-// Formulaire d'ajout de matériel au parc, affiché dans un Modal (page Matériel et onglet Matériel d'un chantier).
+// Formulaire du matériel du parc, affiché dans un Modal (page Matériel et onglet Matériel d'un chantier).
+// Sans `materiel` : ajout. Avec `materiel` : modification et suppression.
 // Les valeurs suivent les ENUM de la table Materiel.
-import { useEffect, useState } from 'react';
-import { Save } from 'lucide-react';
-import { Alerte, Champ } from '../app/AppKit';
+import { useEffect, useMemo, useState } from 'react';
+import { Save, Trash2 } from 'lucide-react';
+import { Alerte, Champ, dateSaisie } from '../app/AppKit';
 
 export const CATEGORIE_LABELS = {
   outil:       'Outil',
@@ -22,26 +23,48 @@ export const ETAT_LABELS = {
   hors_service: 'Hors service',
 };
 
-const VALEURS_VIDES = {
-  nom: '', categorie: 'outil', reference: '', numero_serie: '',
-  marque: '', etat: 'bon', date_achat: '', prix_achat: '',
-  date_prochaine_maintenance: '', localisation: '', notes: '',
+/** Ton de la pastille d'état (page Matériel). */
+export const ETAT_TON = {
+  neuf:         'ok',
+  bon:          'ok',
+  usage:        'neutre',
+  a_reparer:    'attente',
+  hors_service: 'alerte',
 };
-const CHAMPS_LIBRES = ['nom', 'reference', 'numero_serie', 'marque', 'date_achat', 'prix_achat', 'date_prochaine_maintenance', 'localisation', 'notes'];
+
+function valeursDepuis(m) {
+  return {
+    nom:          m?.nom || '',
+    categorie:    m?.categorie || 'outil',
+    reference:    m?.reference || '',
+    numero_serie: m?.numero_serie || '',
+    marque:       m?.marque || '',
+    etat:         m?.etat || 'bon',
+    date_achat:   dateSaisie(m?.date_achat),
+    prix_achat:   m?.prix_achat ?? '',
+    date_prochaine_maintenance: dateSaisie(m?.date_prochaine_maintenance),
+    localisation: m?.localisation || '',
+    notes:        m?.notes || '',
+  };
+}
 
 /**
- * @param {(materiel: object) => void} onSaved reçoit { id_materiel } renvoyé par l'API
+ * @param {object} [materiel] matériel à modifier ; absent pour un ajout
+ * @param {(materiel: object) => void} onSaved reçoit { id_materiel } en ajout
  * @param {() => void} onCancel
  * @param {(modifie: boolean) => void} [onModifie]
+ * @param {() => void} [onSupprime] appelé après la suppression
  */
-export default function FormulaireMateriel({ onSaved, onCancel, onModifie }) {
-  const [values, setValues] = useState(VALEURS_VIDES);
+export default function FormulaireMateriel({ materiel, onSaved, onCancel, onModifie, onSupprime }) {
+  const initiales = useMemo(() => valeursDepuis(materiel), [materiel]);
+  const [values, setValues] = useState(initiales);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const edition = !!materiel;
 
   useEffect(() => {
-    onModifie?.(CHAMPS_LIBRES.some((k) => String(values[k]).trim() !== ''));
-  }, [values, onModifie]);
+    onModifie?.(Object.keys(values).some((k) => String(values[k]).trim() !== String(initiales[k]).trim()));
+  }, [values, initiales, onModifie]);
 
   const set = (f) => (e) => setValues((p) => ({ ...p, [f]: e.target.value }));
 
@@ -51,15 +74,31 @@ export default function FormulaireMateriel({ onSaved, onCancel, onModifie }) {
     setSaving(true);
     setError('');
     try {
-      const res = await fetch('/api/materiel', {
-        method: 'POST',
+      const res = await fetch(edition ? `/api/materiel/${materiel.id_materiel}` : '/api/materiel', {
+        method: edition ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(values),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de la création');
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’enregistrement');
       onModifie?.(false);
       onSaved(json.data);
+    } catch (err) {
+      setError(err.message || 'Erreur inattendue');
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm(`Supprimer « ${materiel.nom} » du parc ? Cette action est définitive.`)) return;
+    setSaving(true);
+    setError('');
+    try {
+      const res = await fetch(`/api/materiel/${materiel.id_materiel}`, { method: 'DELETE' });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de la suppression');
+      onModifie?.(false);
+      onSupprime?.();
     } catch (err) {
       setError(err.message || 'Erreur inattendue');
       setSaving(false);
@@ -111,11 +150,19 @@ export default function FormulaireMateriel({ onSaved, onCancel, onModifie }) {
         <textarea id="ma-notes" value={values.notes} onChange={set('notes')} rows={2} className="textarea-neu" />
       </Champ>
 
-      <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
-        <button type="button" onClick={onCancel} className="btn btn-soft">Annuler</button>
-        <button type="submit" disabled={saving} className="btn btn-primary">
-          <Save className="w-4 h-4" aria-hidden="true" />{saving ? 'Ajout…' : 'Ajouter le matériel'}
-        </button>
+      <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-3 pt-2">
+        {edition && (
+          <button type="button" onClick={handleDelete} disabled={saving} className="btn btn-danger sm:mr-auto">
+            <Trash2 className="w-4 h-4" aria-hidden="true" /> Supprimer
+          </button>
+        )}
+        <div className="flex flex-col-reverse sm:flex-row gap-3 sm:ml-auto">
+          <button type="button" onClick={onCancel} className="btn btn-soft">Annuler</button>
+          <button type="submit" disabled={saving} className="btn btn-primary">
+            <Save className="w-4 h-4" aria-hidden="true" />
+            {saving ? 'Enregistrement…' : edition ? 'Enregistrer' : 'Ajouter le matériel'}
+          </button>
+        </div>
       </div>
     </form>
   );

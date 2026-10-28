@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../auth/[...nextauth]/options';
 import { connectDB } from '../../../../lib/database.js';
 import bcrypt from 'bcryptjs';
+import { validatePassword } from '../../../../lib/security.js';
 
 export async function GET() {
   try {
@@ -54,8 +55,9 @@ export async function PUT(request) {
       if (!ancien_mot_de_passe || !nouveau_mot_de_passe) {
         return Response.json({ success: false, error: 'Champs manquants' }, { status: 400 });
       }
-      if (nouveau_mot_de_passe.length < 8) {
-        return Response.json({ success: false, error: 'Le nouveau mot de passe doit contenir au moins 8 caractères' }, { status: 400 });
+      const regle = validatePassword(nouveau_mot_de_passe);
+      if (!regle.isValid) {
+        return Response.json({ success: false, error: regle.error }, { status: 400 });
       }
 
       const [[userRow]] = await db.execute(

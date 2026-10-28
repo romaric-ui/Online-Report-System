@@ -1,53 +1,41 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import {
-  ArrowLeft, Users, UserPlus, Copy, Check,
-  Trash2, ChevronDown, Clock, CheckCircle, XCircle, AlertTriangle,
-} from 'lucide-react';
+import { UserPlus, Copy, Check, Trash2, XCircle, Send } from 'lucide-react';
+import AppLayout from '../../components/AppLayout';
 import Modal from '../../components/Modal';
+import { Alerte, Champ, Chargement, EnTetePage, Pastille, Panneau } from '../../components/app/AppKit';
 
+// Noms de la table RoleEntreprise (« Admin », « Chef chantier »…), comparés en minuscules
 const ROLE_LABELS = {
-  admin:              'Administrateur',
-  chef_chantier:      'Chef de chantier',
-  conducteur_travaux: 'Conducteur de travaux',
-  ouvrier:            'Ouvrier',
-};
-const ROLE_CLASSES = {
-  admin:              'bg-violet-100 text-violet-700',
-  chef_chantier:      'bg-blue-100 text-blue-700',
-  conducteur_travaux: 'bg-emerald-100 text-emerald-700',
-  ouvrier:            'bg-slate-100 text-slate-600',
-};
-const STATUT_CLASSES = {
-  en_attente: 'bg-amber-100 text-amber-700',
-  acceptee:   'bg-emerald-100 text-emerald-700',
-  expiree:    'bg-slate-100 text-slate-400',
-  annulee:    'bg-red-100 text-red-600',
-};
-const STATUT_LABELS = {
-  en_attente: 'En attente',
-  acceptee:   'Acceptée',
-  expiree:    'Expirée',
-  annulee:    'Annulée',
+  admin:           'Administrateur',
+  'chef chantier': 'Chef de chantier',
+  conducteur:      'Conducteur de travaux',
+  ouvrier:         'Ouvrier',
 };
 
-function fmtDate(d) {
-  if (!d) return '—';
-  return new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-}
+const STATUT_INVITATION = {
+  en_attente: { label: 'En attente', ton: 'attente' },
+  acceptee:   { label: 'Acceptée',   ton: 'ok' },
+  expiree:    { label: 'Expirée',    ton: 'neutre' },
+  annulee:    { label: 'Annulée',    ton: 'alerte' },
+};
+
+const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—');
+const libelleRole = (nom) => ROLE_LABELS[String(nom || '').toLowerCase()] || nom;
+const thCls = 'px-5 py-3 text-left font-data text-[12px] font-medium uppercase tracking-[0.06em] text-app-muted';
 
 export default function EquipePage() {
-  const router = useRouter();
-  const { data: session, status } = useSession();
+  const { data: session } = useSession();
+  const myId = parseInt(session?.user?.id, 10);
 
   const [members, setMembers] = useState([]);
   const [roles, setRoles] = useState([]);
   const [loadingMembers, setLoadingMembers] = useState(true);
   const [invitations, setInvitations] = useState([]);
   const [loadingInvit, setLoadingInvit] = useState(true);
+  const [error, setError] = useState('');
 
   // Modal invitation
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -58,36 +46,22 @@ export default function EquipePage() {
   const [copied, setCopied] = useState(false);
   const [invError, setInvError] = useState('');
 
-  const [error, setError] = useState('');
-  const myId = parseInt(session?.user?.id, 10);
-
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (status === 'unauthenticated') { router.push('/'); return; }
-    fetchMembers();
-    fetchInvitations();
-  }, [status]);
-
-  const fetchMembers = async () => {
+  const fetchMembers = useCallback(async () => {
     setLoadingMembers(true);
     try {
       const res  = await fetch('/api/equipe-projet');
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Impossible de charger les membres');
       setMembers(json.data.members);
       setRoles(json.data.roles);
-      if (!invRole && json.data.roles.length) {
-        const def = json.data.roles.find(r => r.nom !== 'admin');
-        if (def) setInvRole(String(def.id_role_entreprise));
-      }
     } catch (err) {
       setError(err.message);
     } finally {
       setLoadingMembers(false);
     }
-  };
+  }, []);
 
-  const fetchInvitations = async () => {
+  const fetchInvitations = useCallback(async () => {
     setLoadingInvit(true);
     try {
       const res  = await fetch('/api/invitations');
@@ -99,13 +73,32 @@ export default function EquipePage() {
     } finally {
       setLoadingInvit(false);
     }
+  }, []);
+
+  useEffect(() => {
+    fetchMembers();
+    fetchInvitations();
+  }, [fetchMembers, fetchInvitations]);
+
+  const roleParDefaut = () => {
+    const def = roles.find((r) => String(r.nom).toLowerCase() !== 'admin');
+    return def ? String(def.id_role_entreprise) : '';
+  };
+
+  const ouvrirInvitation = () => {
+    setInvEmail('');
+    setInvRole(roleParDefaut());
+    setInvLien('');
+    setInvError('');
+    setCopied(false);
+    setShowInviteModal(true);
   };
 
   const handleInviter = async (e) => {
     e.preventDefault();
     setInvError('');
     setInvLien('');
-    if (!invEmail || !invRole) { setInvError('Email et rôle requis'); return; }
+    if (!invEmail || !invRole) { setInvError('L’adresse email et le rôle sont requis.'); return; }
     setInvSending(true);
     try {
       const res  = await fetch('/api/invitations', {
@@ -114,7 +107,7 @@ export default function EquipePage() {
         body:    JSON.stringify({ email: invEmail, id_role_entreprise: parseInt(invRole, 10) }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’invitation');
       setInvLien(json.data.lien_invitation);
       setInvEmail('');
       fetchInvitations();
@@ -125,15 +118,20 @@ export default function EquipePage() {
     }
   };
 
-  const handleCopier = () => {
-    navigator.clipboard.writeText(invLien);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopier = async () => {
+    try {
+      await navigator.clipboard.writeText(invLien);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setInvError('Copie impossible : sélectionnez le lien et copiez-le à la main.');
+    }
   };
 
-  const handleAnnulerInvitation = async (id) => {
+  const handleAnnulerInvitation = async (inv) => {
+    if (!window.confirm(`Annuler l’invitation envoyée à ${inv.email} ?`)) return;
     try {
-      const res  = await fetch(`/api/invitations/${id}/cancel`, { method: 'PUT' });
+      const res  = await fetch(`/api/invitations/${inv.id_invitation}/cancel`, { method: 'PUT' });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur');
       fetchInvitations();
@@ -143,6 +141,7 @@ export default function EquipePage() {
   };
 
   const handleChangerRole = async (userId, newRoleId) => {
+    setError('');
     try {
       const res  = await fetch('/api/equipe-projet', {
         method:  'PUT',
@@ -158,7 +157,8 @@ export default function EquipePage() {
   };
 
   const handleRetirer = async (userId, nom) => {
-    if (!confirm(`Retirer ${nom} de l'entreprise ?`)) return;
+    if (!window.confirm(`Retirer ${nom} de l’entreprise ?`)) return;
+    setError('');
     try {
       const res  = await fetch(`/api/equipe-projet?id_utilisateur=${userId}`, { method: 'DELETE' });
       const json = await res.json();
@@ -169,123 +169,86 @@ export default function EquipePage() {
     }
   };
 
-  const invitationsEnAttente = invitations.filter(i => i.statut === 'en_attente');
-  const invitationsPassees   = invitations.filter(i => i.statut !== 'en_attente');
+  const invitationsEnAttente = invitations.filter((i) => i.statut === 'en_attente');
+  const invitationsPassees   = invitations.filter((i) => i.statut !== 'en_attente');
+
+  const selectRole = (m, isSelf) => (
+    <>
+      <label htmlFor={`role-${m.id_utilisateur}`} className="sr-only">Rôle de {m.prenom} {m.nom}</label>
+      <select
+        id={`role-${m.id_utilisateur}`}
+        value={m.id_role_entreprise || ''}
+        onChange={(e) => handleChangerRole(m.id_utilisateur, e.target.value)}
+        disabled={isSelf}
+        title={isSelf ? 'Vous ne pouvez pas modifier votre propre rôle' : undefined}
+        className="select-neu h-10 py-1.5 w-full md:w-56"
+      >
+        {roles.map((r) => <option key={r.id_role_entreprise} value={r.id_role_entreprise}>{libelleRole(r.nom)}</option>)}
+      </select>
+    </>
+  );
+
+  const boutonRetirer = (m) => (
+    <button
+      type="button"
+      onClick={() => handleRetirer(m.id_utilisateur, `${m.prenom} ${m.nom}`)}
+      aria-label={`Retirer ${m.prenom} ${m.nom} de l’entreprise`}
+      title="Retirer de l’entreprise"
+      className="w-10 h-10 shrink-0 rounded-lg flex items-center justify-center text-app-faint hover:bg-app-danger-soft hover:text-app-danger transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+    >
+      <Trash2 className="w-4 h-4" aria-hidden="true" />
+    </button>
+  );
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="max-w-screen-xl mx-auto px-3 sm:px-6 lg:px-8 py-6 sm:py-8">
+    <AppLayout>
+      <EnTetePage
+        niveau="h1"
+        titre="Mon équipe"
+        description="Les comptes qui ont accès à l’entreprise : rôles, invitations en cours et historique."
+        actions={<button type="button" onClick={ouvrirInvitation} className="btn btn-primary"><UserPlus className="w-4 h-4" aria-hidden="true" /> Inviter un membre</button>}
+      />
 
-        {/* ── En-tête ── */}
-        <div className="flex items-center justify-between gap-4 mb-6 sm:mb-8">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => router.push('/dashboard-projet')}
-              className="p-2 rounded-xl text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-violet-600 p-2.5 text-white shadow-sm shrink-0">
-                <Users className="w-5 h-5" />
-              </div>
-              <div>
-                <h1 className="text-lg sm:text-2xl font-bold text-gray-900">Mon équipe</h1>
-                <p className="text-xs sm:text-sm text-gray-500">Gérez les membres et les invitations</p>
-              </div>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowInviteModal(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition shadow-sm"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span className="hidden sm:inline">Inviter un membre</span>
-            <span className="sm:hidden">Inviter</span>
-          </button>
+      {error && (
+        <div className="mb-5">
+          <Alerte action={<button type="button" onClick={() => setError('')} className="btn btn-soft">Fermer</button>}>{error}</Alerte>
         </div>
+      )}
 
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 mb-5 flex items-center gap-3">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-            <span className="text-sm">{error}</span>
-            <button type="button" onClick={() => setError('')} className="ml-auto text-xs underline">Fermer</button>
-          </div>
-        )}
-
-        {/* ── Membres ── */}
-        <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden mb-6">
-          <div className="px-4 sm:px-6 py-4 border-b border-gray-100 flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-500" />
-            <h2 className="text-base font-semibold text-gray-900">
-              Membres <span className="text-gray-400 font-normal text-sm">({members.length})</span>
-            </h2>
-          </div>
-
+      <div className="space-y-6">
+        <Panneau titre="Membres" compteur={loadingMembers ? undefined : members.length} corps={false}>
           {loadingMembers ? (
-            <div className="px-6 py-10 text-center text-sm text-gray-400">Chargement…</div>
+            <Chargement texte="Chargement des membres…" />
           ) : members.length === 0 ? (
-            <div className="px-6 py-10 text-center text-sm text-gray-400">Aucun membre. Invitez votre équipe !</div>
+            <p className="px-5 py-8 text-center text-[15px] text-app-muted">Aucun membre pour l’instant. Invitez votre équipe.</p>
           ) : (
             <>
-              {/* Table desktop */}
+              {/* Tableau (tablette et ordinateur) */}
               <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-gray-50 text-left">
-                      <th className="px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Membre</th>
-                      <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Email</th>
-                      <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Rôle</th>
-                      <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Depuis</th>
-                      <th className="px-4 py-3"></th>
+                <table className="w-full">
+                  <thead className="bg-app-subtle border-b border-app-border">
+                    <tr>
+                      <th scope="col" className={thCls}>Membre</th>
+                      <th scope="col" className={thCls}>Rôle</th>
+                      <th scope="col" className={thCls}>Membre depuis</th>
+                      <th scope="col" className="px-5 py-3"><span className="sr-only">Actions</span></th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-gray-50">
-                    {members.map(m => {
+                  <tbody className="divide-y divide-app-border">
+                    {members.map((m) => {
                       const isSelf = m.id_utilisateur === myId;
                       return (
-                        <tr key={m.id_utilisateur} className="hover:bg-gray-50 transition-colors">
-                          <td className="px-5 py-3.5">
-                            <p className="font-medium text-gray-900">
+                        <tr key={m.id_utilisateur}>
+                          <td className="px-5 py-3">
+                            <p className="text-[15px] font-semibold text-app-text">
                               {m.prenom} {m.nom}
-                              {isSelf && <span className="ml-2 text-xs text-indigo-500 font-normal">(vous)</span>}
+                              {isSelf && <span className="ml-2 font-data text-[12px] font-normal uppercase tracking-[0.06em] text-app-muted">vous</span>}
                             </p>
+                            <p className="font-data text-[13px] text-app-muted">{m.email}</p>
                           </td>
-                          <td className="px-4 py-3.5">
-                            <span className="text-gray-500 text-xs">{m.email}</span>
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <div className="relative">
-                              <select
-                                value={m.id_role_entreprise || ''}
-                                onChange={e => handleChangerRole(m.id_utilisateur, e.target.value)}
-                                disabled={isSelf}
-                                className={`appearance-none rounded-lg border px-3 py-1.5 text-xs font-semibold outline-none transition pr-7 border-transparent ${ROLE_CLASSES[m.role_nom] || 'bg-gray-100 text-gray-600'} ${isSelf ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer hover:brightness-95'}`}
-                              >
-                                {roles.map(r => (
-                                  <option key={r.id_role_entreprise} value={r.id_role_entreprise}>
-                                    {ROLE_LABELS[r.nom] || r.nom}
-                                  </option>
-                                ))}
-                              </select>
-                              {!isSelf && <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 pointer-events-none opacity-60" />}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3.5 text-xs text-gray-400">{fmtDate(m.created_at)}</td>
-                          <td className="px-4 py-3.5">
-                            {!isSelf && (
-                              <button
-                                type="button"
-                                onClick={() => handleRetirer(m.id_utilisateur, `${m.prenom} ${m.nom}`)}
-                                className="p-1.5 rounded-lg text-gray-300 hover:bg-red-50 hover:text-red-500 transition"
-                                title="Retirer de l'équipe"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </td>
+                          <td className="px-5 py-3">{selectRole(m, isSelf)}</td>
+                          <td className="px-5 py-3 text-[14px] text-app-muted whitespace-nowrap">{fmtDate(m.date_creation || m.created_at)}</td>
+                          <td className="px-5 py-3 text-right">{!isSelf && boutonRetirer(m)}</td>
                         </tr>
                       );
                     })}
@@ -293,177 +256,119 @@ export default function EquipePage() {
                 </table>
               </div>
 
-              {/* Cards mobile */}
-              <div className="md:hidden divide-y divide-gray-50">
-                {members.map(m => {
+              {/* Liste (téléphone) */}
+              <ul className="md:hidden divide-y divide-app-border">
+                {members.map((m) => {
                   const isSelf = m.id_utilisateur === myId;
                   return (
-                    <div key={m.id_utilisateur} className="px-4 py-4">
+                    <li key={m.id_utilisateur} className="px-5 py-4 space-y-3">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="font-semibold text-gray-900 text-sm">
+                          <p className="text-[15px] font-semibold text-app-text">
                             {m.prenom} {m.nom}
-                            {isSelf && <span className="ml-1.5 text-xs text-indigo-500 font-normal">(vous)</span>}
+                            {isSelf && <span className="ml-2 font-data text-[12px] font-normal uppercase tracking-[0.06em] text-app-muted">vous</span>}
                           </p>
-                          <p className="text-xs text-gray-400 mt-0.5 truncate">{m.email}</p>
-                          <p className="text-xs text-gray-400 mt-0.5">Depuis {fmtDate(m.created_at)}</p>
+                          <p className="font-data text-[13px] text-app-muted truncate">{m.email}</p>
+                          <p className="text-[13px] text-app-faint">Depuis le {fmtDate(m.date_creation || m.created_at)}</p>
                         </div>
-                        {!isSelf && (
-                          <button
-                            type="button"
-                            onClick={() => handleRetirer(m.id_utilisateur, `${m.prenom} ${m.nom}`)}
-                            className="p-1.5 rounded-lg text-gray-300 hover:bg-red-50 hover:text-red-500 transition shrink-0"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
+                        {!isSelf && boutonRetirer(m)}
                       </div>
-                      <div className="mt-3">
-                        <select
-                          value={m.id_role_entreprise || ''}
-                          onChange={e => handleChangerRole(m.id_utilisateur, e.target.value)}
-                          disabled={isSelf}
-                          className={`appearance-none rounded-xl border px-3 py-2 text-xs font-semibold outline-none transition border-transparent ${ROLE_CLASSES[m.role_nom] || 'bg-gray-100 text-gray-600'} ${isSelf ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
-                        >
-                          {roles.map(r => (
-                            <option key={r.id_role_entreprise} value={r.id_role_entreprise}>
-                              {ROLE_LABELS[r.nom] || r.nom}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
+                      {selectRole(m, isSelf)}
+                    </li>
                   );
                 })}
-              </div>
+              </ul>
             </>
           )}
-        </div>
+        </Panneau>
 
-        {/* ── Invitations en attente ── */}
-        <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden mb-6">
-          <div className="px-4 sm:px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-amber-500" />
-              <h2 className="text-sm font-semibold text-gray-900">Invitations en attente</h2>
-            </div>
-            {invitationsEnAttente.length > 0 && (
-              <span className="text-xs font-bold bg-amber-100 text-amber-700 rounded-full w-5 h-5 flex items-center justify-center">
-                {invitationsEnAttente.length}
-              </span>
-            )}
-          </div>
+        <Panneau titre="Invitations en attente" compteur={loadingInvit ? undefined : invitationsEnAttente.length} corps={false}>
           {loadingInvit ? (
-            <div className="px-5 py-6 text-center text-sm text-gray-400">Chargement…</div>
+            <Chargement texte="Chargement des invitations…" />
           ) : invitationsEnAttente.length === 0 ? (
-            <div className="px-5 py-6 text-center text-sm text-gray-400">Aucune invitation en attente</div>
+            <p className="px-5 py-6 text-center text-[15px] text-app-muted">Aucune invitation en attente.</p>
           ) : (
-            <ul className="divide-y divide-gray-50">
-              {invitationsEnAttente.map(inv => (
-                <li key={inv.id_invitation} className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3">
+            <ul className="divide-y divide-app-border">
+              {invitationsEnAttente.map((inv) => (
+                <li key={inv.id_invitation} className="flex items-center justify-between gap-3 px-5 py-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-gray-800 truncate">{inv.email}</p>
-                    <p className="text-xs text-gray-400">
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold mr-1.5 ${ROLE_CLASSES[inv.role_nom] || 'bg-gray-100 text-gray-600'}`}>
-                        {ROLE_LABELS[inv.role_nom] || inv.role_nom}
-                      </span>
-                      · expire {fmtDate(inv.date_expiration)}
-                    </p>
+                    <p className="font-data text-[14px] text-app-text truncate">{inv.email}</p>
+                    <p className="text-[14px] text-app-muted">{libelleRole(inv.role_nom)} · expire le {fmtDate(inv.date_expiration)}</p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleAnnulerInvitation(inv.id_invitation)}
-                    className="flex-shrink-0 p-1.5 rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-500 transition"
-                    title="Annuler"
+                    onClick={() => handleAnnulerInvitation(inv)}
+                    className="btn btn-soft shrink-0"
                   >
-                    <XCircle className="w-4 h-4" />
+                    <XCircle className="w-4 h-4" aria-hidden="true" /> Annuler
                   </button>
                 </li>
               ))}
             </ul>
           )}
-        </div>
+        </Panneau>
 
-        {/* ── Historique ── */}
         {invitationsPassees.length > 0 && (
-          <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
-            <div className="px-4 sm:px-5 py-4 border-b border-gray-100">
-              <h2 className="text-sm font-semibold text-gray-900">Historique des invitations</h2>
-            </div>
-            <ul className="divide-y divide-gray-50">
-              {invitationsPassees.slice(0, 5).map(inv => (
-                <li key={inv.id_invitation} className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3">
-                  <p className="text-sm text-gray-600 truncate min-w-0">{inv.email}</p>
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold flex-shrink-0 ${STATUT_CLASSES[inv.statut] || 'bg-gray-100 text-gray-500'}`}>
-                    {STATUT_LABELS[inv.statut] || inv.statut}
-                  </span>
-                </li>
-              ))}
+          <Panneau titre="Historique des invitations" corps={false}>
+            <ul className="divide-y divide-app-border">
+              {invitationsPassees.slice(0, 5).map((inv) => {
+                const st = STATUT_INVITATION[inv.statut];
+                return (
+                  <li key={inv.id_invitation} className="flex items-center justify-between gap-3 px-5 py-3">
+                    <div className="min-w-0">
+                      <p className="font-data text-[14px] text-app-text truncate">{inv.email}</p>
+                      <p className="text-[14px] text-app-muted">{libelleRole(inv.role_nom)}</p>
+                    </div>
+                    <Pastille ton={st?.ton}>{st?.label ?? inv.statut}</Pastille>
+                  </li>
+                );
+              })}
             </ul>
-          </div>
+          </Panneau>
         )}
       </div>
 
-      {/* ── Modal Inviter ── */}
-      <Modal isOpen={showInviteModal} onClose={() => { setShowInviteModal(false); setInvLien(''); setInvError(''); }} title="Inviter un membre" size="sm">
+      <Modal isOpen={showInviteModal} onClose={() => setShowInviteModal(false)} title="Inviter un membre" size="sm">
         <form onSubmit={handleInviter} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1.5">Adresse email</label>
+          <Alerte>{invError}</Alerte>
+          <Champ label="Adresse email" htmlFor="inv-email">
             <input
+              id="inv-email"
               type="email"
               value={invEmail}
-              onChange={e => setInvEmail(e.target.value)}
-              placeholder="email@exemple.com"
+              onChange={(e) => setInvEmail(e.target.value)}
+              placeholder="prenom.nom@exemple.com"
+              autoComplete="off"
               required
-              className="w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 transition"
+              className="input-neu"
             />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1.5">Rôle</label>
-            <div className="relative">
-              <select
-                value={invRole}
-                onChange={e => setInvRole(e.target.value)}
-                required
-                className="w-full appearance-none rounded-xl border border-gray-200 px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-300 focus:border-indigo-400 transition bg-white"
-              >
-                <option value="">Choisir un rôle…</option>
-                <option value="1">Admin</option>
-                <option value="2">Chef de chantier</option>
-                <option value="3">Conducteur de travaux</option>
-                <option value="4">Ouvrier</option>
-              </select>
-              <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
-            </div>
-          </div>
+          </Champ>
+          <Champ label="Rôle" htmlFor="inv-role" aide="Le rôle définit ce que la personne pourra voir et modifier.">
+            <select id="inv-role" value={invRole} onChange={(e) => setInvRole(e.target.value)} required className="select-neu">
+              <option value="">Choisir un rôle</option>
+              {roles.map((r) => <option key={r.id_role_entreprise} value={r.id_role_entreprise}>{libelleRole(r.nom)}</option>)}
+            </select>
+          </Champ>
 
-          {invError && <p className="text-xs text-red-600 bg-red-50 rounded-lg px-3 py-2">{invError}</p>}
-
-          <button
-            type="submit"
-            disabled={invSending}
-            className="w-full py-2.5 bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 transition shadow-sm disabled:opacity-60"
-          >
-            {invSending ? 'Envoi…' : "Envoyer l'invitation"}
-          </button>
+          <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
+            <button type="button" onClick={() => setShowInviteModal(false)} className="btn btn-soft">{invLien ? 'Fermer' : 'Annuler'}</button>
+            <button type="submit" disabled={invSending} className="btn btn-primary">
+              <Send className="w-4 h-4" aria-hidden="true" />{invSending ? 'Envoi…' : 'Envoyer l’invitation'}
+            </button>
+          </div>
         </form>
 
         {invLien && (
-          <div className="mt-5 rounded-xl bg-indigo-50 border border-indigo-100 p-4">
-            <p className="text-xs text-indigo-700 font-medium mb-2">Lien d'invitation généré :</p>
-            <p className="text-xs text-gray-600 break-all mb-3">{invLien}</p>
-            <button
-              type="button"
-              onClick={handleCopier}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition"
-            >
-              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Copié !' : 'Copier le lien'}
+          <div className="mt-5 space-y-3">
+            <Alerte ton="succes">Invitation créée. Partagez ce lien par WhatsApp ou par email.</Alerte>
+            <p className="rounded-lg border border-app-border bg-app-subtle px-3 py-2 font-data text-[13px] text-app-text break-all select-all">{invLien}</p>
+            <button type="button" onClick={handleCopier} className="btn btn-soft">
+              {copied ? <Check className="w-4 h-4" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
+              {copied ? 'Lien copié' : 'Copier le lien'}
             </button>
-            <p className="text-xs text-gray-400 mt-2">Partagez ce lien par WhatsApp ou email.</p>
           </div>
         )}
       </Modal>
-    </div>
+    </AppLayout>
   );
 }

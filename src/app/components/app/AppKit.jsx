@@ -99,6 +99,19 @@ export function Progression({ valeur, label, className = '' }) {
   );
 }
 
+/**
+ * Date au format AAAA-MM-JJ (champ <input type="date">), lue dans le fuseau du navigateur.
+ * La base renvoie les DATE à minuit heure locale, sérialisées en UTC (« 2026-01-14T23:00:00Z ») :
+ * couper la chaîne donnerait la veille.
+ */
+export function dateSaisie(d) {
+  if (!d) return '';
+  if (/^d{4}-d{2}-d{2}$/.test(d)) return d;
+  const x = new Date(d);
+  if (Number.isNaN(x.getTime())) return '';
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+}
+
 /** Libellé + champ, pour les formulaires des modales. */
 export function Champ({ label, htmlFor, children, aide, className = '' }) {
   return (
@@ -107,6 +120,34 @@ export function Champ({ label, htmlFor, children, aide, className = '' }) {
       {children}
       {aide && <p className="mt-1 text-[13px] text-app-faint">{aide}</p>}
     </div>
+  );
+}
+
+// Couleurs de statut : variables --st-* de globals.css (clair et sombre).
+const TONS = {
+  neutre:  'bg-[var(--st-neutre-bg)] text-[var(--st-neutre-fg)]',
+  cours:   'bg-[var(--st-cours-bg)] text-[var(--st-cours-fg)]',
+  attente: 'bg-[var(--st-attente-bg)] text-[var(--st-attente-fg)]',
+  ok:      'bg-[var(--st-ok-bg)] text-[var(--st-ok-fg)]',
+  alerte:  'bg-[var(--st-alerte-bg)] text-[var(--st-alerte-fg)]',
+};
+
+/** Pastille à couleur de statut. */
+export function Pastille({ ton = 'neutre', children, className = '' }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${TONS[ton] || TONS.neutre} ${className}`}>
+      <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-current" />
+      {children}
+    </span>
+  );
+}
+
+/** Étiquette neutre (catégorie, type) : pas de couleur par valeur. */
+export function Etiquette({ children }) {
+  return (
+    <span className="inline-flex rounded border border-app-border-strong px-1.5 py-0.5 font-data text-[12px] font-medium text-app-muted whitespace-nowrap">
+      {children}
+    </span>
   );
 }
 

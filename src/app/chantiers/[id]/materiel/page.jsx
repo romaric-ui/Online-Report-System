@@ -3,10 +3,10 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { PackagePlus, PackageMinus, Wrench } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie } from '../../../components/app/AppKit';
 import FormulaireMateriel, { CATEGORIE_LABELS, ETAT_LABELS } from '../../../components/ressources/FormulaireMateriel';
 
-const aujourdhui = () => new Date().toISOString().slice(0, 10);
+const aujourdhui = () => dateSaisie(new Date());
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '—');
 const FORM_VIDE = () => ({ id_materiel: '', date_sortie: aujourdhui(), date_retour_prevue: '', etat_sortie: 'bon' });
 
@@ -116,7 +116,7 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
       ) : (
         <ul className="rounded-xl border border-app-border bg-app-surface divide-y divide-app-border">
           {affectations.map((item) => {
-            const retard = item.date_retour_prevue && item.date_retour_prevue.slice(0, 10) < aujourdhuiStr;
+            const retard = item.date_retour_prevue && dateSaisie(item.date_retour_prevue) < aujourdhuiStr;
             return (
               <li key={item.id_affectation} className="flex items-center justify-between gap-4 px-5 py-4">
                 <div className="flex items-center gap-4 min-w-0">

@@ -1,26 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useSession } from 'next-auth/react';
-import {
-  ArrowLeft, Download, Building2, TrendingUp, Wallet, AlertTriangle,
-  ChevronRight,
-} from 'lucide-react';
+import { Download, Building2, TrendingUp, Wallet, AlertTriangle, ArrowUpRight, ShieldCheck } from 'lucide-react';
+import AppLayout from '../../components/AppLayout';
+import StatutBadge, { statutLabel } from '../../components/StatutBadge';
+import { Alerte, Chargement, EnTetePage, GrilleKpi, Kpi, Panneau, Progression } from '../../components/app/AppKit';
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 
-const STATUT_LABELS  = { planifie:'Planifié', en_cours:'En cours', en_pause:'En pause', termine:'Terminé', annule:'Annulé' };
-const STATUT_CLASSES = {
-  planifie:  'bg-blue-100 text-blue-700',
-  en_cours:  'bg-emerald-100 text-emerald-700',
-  en_pause:  'bg-yellow-100 text-yellow-700',
-  termine:   'bg-slate-100 text-slate-600',
-  annule:    'bg-red-100 text-red-600',
-};
 const URGENCE_CLASSES = {
-  rouge:  'bg-red-50 border-red-200 text-red-700 border-l-red-500',
-  orange: 'bg-orange-50 border-orange-200 text-orange-700 border-l-orange-400',
+  rouge:  'border-[var(--st-alerte-fg)] bg-[var(--st-alerte-bg)] text-[var(--st-alerte-fg)]',
+  orange: 'border-[var(--st-attente-fg)] bg-[var(--st-attente-bg)] text-[var(--st-attente-fg)]',
 };
 
 function fmtCurrency(n) {
@@ -58,8 +49,10 @@ async function genererPDFHebdo(data) {
   };
 
   // ── EN-TÊTE ──
-  doc.setFillColor(37, 99, 235);
+  doc.setFillColor(28, 35, 41);
   doc.rect(0, 0, W, 45, 'F');
+  doc.setFillColor(239, 91, 12);
+  doc.rect(0, 45, W, 1.5, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(20);
   doc.setFont('helvetica', 'bold');
@@ -79,7 +72,7 @@ async function genererPDFHebdo(data) {
   // ── RÉSUMÉ GLOBAL ──
   doc.setFontSize(13);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(37, 99, 235);
+  doc.setTextColor(28, 35, 41);
   doc.text('Résumé global', 14, y);
   doc.setTextColor(0);
   y += 2;
@@ -96,7 +89,7 @@ async function genererPDFHebdo(data) {
       r.incidents_semaine ?? 0,
     ]],
     styles: { fontSize: 9, halign: 'center' },
-    headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+    headStyles: { fillColor: [28, 35, 41], textColor: 255 },
     margin: { left: 14, right: 14 },
   });
   y = doc.lastAutoTable.finalY + 10;
@@ -105,7 +98,7 @@ async function genererPDFHebdo(data) {
   if (data.chantiers?.length > 0) {
     doc.setFontSize(13);
     doc.setFont('helvetica', 'bold');
-    doc.setTextColor(37, 99, 235);
+    doc.setTextColor(28, 35, 41);
     doc.text('Chantiers en cours', 14, y);
     doc.setTextColor(0);
     y += 2;
@@ -119,14 +112,14 @@ async function genererPDFHebdo(data) {
           : '—';
         return [
           c.nom + (c.reference ? ` (${c.reference})` : ''),
-          STATUT_LABELS[c.statut] || c.statut,
+          statutLabel(c.statut),
           `${Math.round(parseFloat(c.progression) || 0)}%`,
           depPct,
         ];
       }),
       styles: { fontSize: 8, cellPadding: 2 },
-      headStyles: { fillColor: [37, 99, 235], textColor: 255 },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
+      headStyles: { fillColor: [28, 35, 41], textColor: 255 },
+      alternateRowStyles: { fillColor: [244, 246, 247] },
       margin: { left: 14, right: 14 },
     });
     y = doc.lastAutoTable.finalY + 10;
@@ -159,22 +152,17 @@ async function genererPDFHebdo(data) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default function RapportHebdoPage() {
-  const router  = useRouter();
-  const { status } = useSession();
+const thCls = 'px-5 py-3 text-left font-data text-[12px] font-medium uppercase tracking-[0.06em] text-app-muted';
 
-  const [data, setData]           = useState(null);
-  const [loading, setLoading]     = useState(true);
-  const [error, setError]         = useState('');
+export default function RapportHebdoPage() {
+  const router = useRouter();
+
+  const [data, setData]             = useState(null);
+  const [loading, setLoading]       = useState(true);
+  const [error, setError]           = useState('');
   const [pdfLoading, setPdfLoading] = useState(false);
 
-  useEffect(() => {
-    if (status === 'loading') return;
-    if (status === 'unauthenticated') { router.push('/'); return; }
-    if (status === 'authenticated') fetchData();
-  }, [status]);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -187,7 +175,9 @@ export default function RapportHebdoPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   const handlePDF = async () => {
     if (!data) return;
@@ -195,7 +185,7 @@ export default function RapportHebdoPage() {
     try {
       await genererPDFHebdo(data);
     } catch (err) {
-      setError('Erreur PDF : ' + (err.message || ''));
+      setError('Erreur lors de la création du PDF : ' + (err.message || ''));
     } finally {
       setPdfLoading(false);
     }
@@ -203,173 +193,117 @@ export default function RapportHebdoPage() {
 
   const periode = data?.periode
     ? `Semaine du ${fmtDate(data.periode.debut)} au ${fmtDate(data.periode.fin)}`
-    : '';
+    : 'Bilan des sept derniers jours';
+  const incidents = data?.resume?.incidents_semaine ?? 0;
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="max-w-screen-xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-
-        {/* En-tête */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between mb-8">
-          <div>
-            <p className="text-sm font-medium text-blue-600 mb-1">{periode}</p>
-            <h1 className="text-3xl font-bold text-gray-900">Résumé hebdomadaire</h1>
-            {data?.entreprise_nom && <p className="mt-1 text-gray-500 text-sm">{data.entreprise_nom}</p>}
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handlePDF}
-              disabled={pdfLoading || loading || !data}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 transition shadow-sm disabled:opacity-60"
-            >
-              <Download className="w-4 h-4" />
-              {pdfLoading ? 'Génération...' : 'Générer le PDF'}
-            </button>
-            <button
-              type="button"
-              onClick={() => router.push('/dashboard-projet')}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-gray-100 text-gray-700 rounded-xl text-sm font-semibold hover:bg-gray-200 transition"
-            >
-              <ArrowLeft className="w-4 h-4" /> Tableau de bord
-            </button>
-          </div>
-        </div>
-
-        {error && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-red-700 mb-6">{error}</div>
+    <AppLayout>
+      <EnTetePage
+        niveau="h1"
+        titre="Résumé hebdomadaire"
+        description={data?.entreprise_nom ? `${periode} · ${data.entreprise_nom}` : periode}
+        actions={(
+          <button type="button" onClick={handlePDF} disabled={pdfLoading || loading || !data} className="btn btn-primary">
+            <Download className="w-4 h-4" aria-hidden="true" />
+            {pdfLoading ? 'Création du PDF…' : 'Télécharger le PDF'}
+          </button>
         )}
+      />
 
-        {loading ? (
-          <div className="bg-white rounded-xl border border-gray-100 p-10 text-center text-gray-400 shadow-sm">
-            Chargement...
-          </div>
-        ) : data && (
-          <div className="space-y-6">
+      {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
 
-            {/* ── Cards résumé ── */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              {[
-                { icon: Building2,   bg: 'bg-blue-100 text-blue-600',    label: 'Chantiers actifs',    val: data.resume.chantiers_actifs },
-                { icon: TrendingUp,  bg: 'bg-cyan-100 text-cyan-600',    label: 'Progression moyenne', val: `${data.resume.progression_moyenne}%` },
-                { icon: Wallet,      bg: 'bg-emerald-100 text-emerald-600', label: 'Dépenses semaine', val: fmtCurrency(data.resume.depense_totale) },
-                { icon: AlertTriangle, bg: data.resume.incidents_semaine > 0 ? 'bg-red-100 text-red-600' : 'bg-gray-100 text-gray-400',
-                  label: 'Incidents semaine', val: data.resume.incidents_semaine,
-                  alert: data.resume.incidents_semaine > 0 },
-              ].map(({ icon: Icon, bg, label, val, alert }) => (
-                <div key={label} className={`bg-white rounded-xl border p-5 shadow-sm ${alert ? 'border-red-200' : 'border-gray-100'}`}>
-                  <div className="flex items-center gap-2 mb-3">
-                    <div className={`rounded-lg p-2 ${bg}`}><Icon className="w-4 h-4" /></div>
-                    <span className="text-xs font-medium text-gray-500">{label}</span>
-                  </div>
-                  <p className={`text-xl font-bold ${alert ? 'text-red-600' : 'text-gray-900'}`}>{val}</p>
-                </div>
-              ))}
-            </div>
+      {loading ? (
+        <Chargement texte="Chargement du résumé…" />
+      ) : data && (
+        <div className="space-y-6">
+          <GrilleKpi className="">
+            <Kpi icone={Building2} label="Chantiers actifs" valeur={data.resume.chantiers_actifs ?? 0} />
+            <Kpi icone={TrendingUp} label="Progression moyenne" valeur={`${data.resume.progression_moyenne ?? 0} %`} />
+            <Kpi icone={Wallet} label="Dépenses de la semaine" valeur={fmtCurrency(data.resume.depense_totale)} />
+            <Kpi icone={AlertTriangle} label="Incidents de la semaine" valeur={incidents} ton={incidents > 0 ? 'alerte' : 'neutre'} />
+          </GrilleKpi>
 
-            {/* ── Tableau chantiers ── */}
-            <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-gray-100">
-                <h2 className="text-base font-semibold text-gray-900">
-                  Chantiers <span className="text-gray-400 font-normal text-sm">({data.chantiers.length})</span>
-                </h2>
-              </div>
-              {data.chantiers.length === 0 ? (
-                <div className="px-6 py-8 text-center text-sm text-gray-400">Aucun chantier actif.</div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="bg-gray-50 text-left">
-                        <th className="px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Chantier</th>
-                        <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Statut</th>
-                        <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Progression</th>
-                        <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Budget</th>
-                        <th className="px-4 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide">Dernière activité</th>
-                        <th className="px-4 py-3"></th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-50">
-                      {data.chantiers.map(c => {
-                        const depPct = c.budget_prevu > 0
-                          ? Math.round((parseFloat(c.total_depense) / parseFloat(c.budget_prevu)) * 100)
-                          : 0;
-                        const enRetard = c.date_fin_prevue && new Date(c.date_fin_prevue) < new Date() && !['termine','annule'].includes(c.statut);
-                        return (
-                          <tr
-                            key={c.id_chantier}
-                            onClick={() => router.push(`/chantiers/${c.id_chantier}`)}
-                            className="hover:bg-gray-50 cursor-pointer transition-colors"
-                          >
-                            <td className="px-5 py-3.5">
-                              <p className="font-medium text-gray-900 flex items-center gap-1.5">
-                                {c.nom}
-                                {enRetard && <span className="w-2 h-2 rounded-full bg-red-500 inline-block" />}
-                              </p>
-                              {c.reference && <p className="text-xs text-gray-400">Réf. {c.reference}</p>}
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${STATUT_CLASSES[c.statut] || 'bg-gray-100 text-gray-600'}`}>
-                                {STATUT_LABELS[c.statut] || c.statut}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <div className="flex items-center gap-2 min-w-[80px]">
-                                <div className="flex-1 h-1.5 rounded-full bg-gray-100 overflow-hidden">
-                                  <div className="h-full rounded-full bg-blue-500"
-                                    style={{ width: `${Math.min(parseFloat(c.progression)||0,100)}%` }} />
-                                </div>
-                                <span className="text-xs text-gray-500 w-8 text-right">{Math.round(parseFloat(c.progression)||0)}%</span>
-                              </div>
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <p className={`text-xs font-medium ${depPct >= 90 ? 'text-red-600' : 'text-gray-700'}`}>
-                                {depPct > 0 ? `${depPct}%` : '—'}
-                              </p>
-                            </td>
-                            <td className="px-4 py-3.5 text-xs text-gray-400">
-                              {c.derniere_activite ? new Date(c.derniere_activite).toLocaleDateString('fr-FR') : '—'}
-                            </td>
-                            <td className="px-4 py-3.5">
-                              <ChevronRight className="w-4 h-4 text-gray-300" />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            {/* ── Alertes ── */}
-            {data.alertes.length > 0 && (
-              <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b border-gray-100 flex items-center gap-2">
-                  <h2 className="text-base font-semibold text-gray-900">Alertes</h2>
-                  <span className="inline-flex items-center justify-center w-5 h-5 text-xs font-bold bg-red-500 text-white rounded-full">
-                    {data.alertes.length}
-                  </span>
-                </div>
-                <div className="divide-y divide-gray-50">
-                  {data.alertes.map((a, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => router.push(a.lien)}
-                      className={`w-full flex items-center gap-3 px-6 py-3.5 text-left hover:brightness-95 transition border-l-4 ${URGENCE_CLASSES[a.urgence] || 'bg-gray-50 border-gray-200 text-gray-700 border-l-gray-300'}`}
-                    >
-                      <AlertTriangle className="w-4 h-4 flex-shrink-0" />
-                      <span className="text-sm flex-1">{a.message}</span>
-                      <ChevronRight className="w-4 h-4 flex-shrink-0 opacity-60" />
-                    </button>
-                  ))}
-                </div>
+          <Panneau titre="Chantiers" compteur={data.chantiers.length} corps={false}>
+            {data.chantiers.length === 0 ? (
+              <p className="px-5 py-8 text-center text-[15px] text-app-muted">Aucun chantier actif cette semaine.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px]">
+                  <thead className="bg-app-subtle border-b border-app-border">
+                    <tr>
+                      <th scope="col" className={thCls}>Chantier</th>
+                      <th scope="col" className={thCls}>Statut</th>
+                      <th scope="col" className={thCls}>Progression</th>
+                      <th scope="col" className={thCls}>Budget consommé</th>
+                      <th scope="col" className={thCls}>Dernière activité</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-app-border">
+                    {data.chantiers.map((c) => {
+                      const depPct = c.budget_prevu > 0
+                        ? Math.round((parseFloat(c.total_depense) / parseFloat(c.budget_prevu)) * 100)
+                        : 0;
+                      const enRetard = c.date_fin_prevue && new Date(c.date_fin_prevue) < new Date() && !['termine', 'annule'].includes(c.statut);
+                      return (
+                        <tr key={c.id_chantier} className="hover:bg-app-hover transition-colors">
+                          <td className="px-5 py-3">
+                            <button
+                              type="button"
+                              onClick={() => router.push(`/chantiers/${c.id_chantier}`)}
+                              className="text-left text-[15px] font-semibold text-app-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent rounded"
+                            >
+                              {c.nom}
+                            </button>
+                            <p className="font-data text-[13px] text-app-muted">
+                              {c.reference ? `Réf. ${c.reference}` : 'Sans référence'}
+                              {enRetard && <span className="ml-2 font-ui font-semibold text-app-danger">En retard</span>}
+                            </p>
+                          </td>
+                          <td className="px-5 py-3"><StatutBadge statut={c.statut} /></td>
+                          <td className="px-5 py-3 w-48">
+                            <Progression valeur={parseFloat(c.progression) || 0} label={`Progression de ${c.nom}`} />
+                          </td>
+                          <td className={`px-5 py-3 text-[15px] ${depPct >= 90 ? 'font-semibold text-app-danger' : 'text-app-text'}`}>
+                            {depPct > 0 ? `${depPct} %` : '—'}
+                          </td>
+                          <td className="px-5 py-3 text-[14px] text-app-muted whitespace-nowrap">
+                            {c.derniere_activite ? new Date(c.derniere_activite).toLocaleDateString('fr-FR') : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
-          </div>
-        )}
-      </div>
-    </div>
+          </Panneau>
+
+          <Panneau titre="Alertes" compteur={data.alertes.length > 0 ? data.alertes.length : undefined} corps={false}>
+            {data.alertes.length === 0 ? (
+              <div className="px-5 py-8 text-center">
+                <ShieldCheck aria-hidden="true" className="w-8 h-8 text-app-success mx-auto mb-2" />
+                <p className="text-[15px] text-app-muted">Aucune alerte cette semaine.</p>
+              </div>
+            ) : (
+              <ul className="divide-y divide-app-border">
+                {data.alertes.map((a, i) => (
+                  <li key={i}>
+                    <button
+                      type="button"
+                      onClick={() => router.push(a.lien)}
+                      className={`w-full flex items-start gap-3 px-5 py-3.5 text-left border-l-4 hover:brightness-[0.97] transition focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-accent ${URGENCE_CLASSES[a.urgence] || 'border-app-border-strong bg-app-subtle text-app-text'}`}
+                    >
+                      <AlertTriangle aria-hidden="true" className="w-5 h-5 shrink-0 mt-px" />
+                      <span className="text-[15px] leading-snug flex-1">{a.message}</span>
+                      <ArrowUpRight aria-hidden="true" className="w-5 h-5 shrink-0 mt-px" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panneau>
+        </div>
+      )}
+    </AppLayout>
   );
 }

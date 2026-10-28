@@ -208,10 +208,10 @@ export default function DashboardProjetPage() {
             <button onClick={ouvrirNouveauChantier} className={`btn btn-primary text-base px-4 ${focusRing}`}>
               <PlusCircle aria-hidden="true" className="w-5 h-5" /> Nouveau chantier
             </button>
-            <button onClick={() => router.push('/equipes')} className={actionSecondaire}>
+            <button onClick={() => router.push('/equipes?ajout=1')} className={actionSecondaire}>
               <UserPlus aria-hidden="true" className="w-5 h-5" /> Ajouter un ouvrier
             </button>
-            <button onClick={() => router.push('/materiel')} className={actionSecondaire}>
+            <button onClick={() => router.push('/materiel?ajout=1')} className={actionSecondaire}>
               <Wrench aria-hidden="true" className="w-5 h-5" /> Ajouter du matériel
             </button>
             <button onClick={() => router.push('/dashboard-projet/rapport-hebdo')} className={actionSecondaire}>
