@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { ouvrierRepo } from '../../../../../lib/repositories/ouvrier.repository.js';
 import { apiHandler, successResponse } from '../../../../../lib/api-response.js';
-import { requireTenant } from '../../../../../lib/tenant.js';
+import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../lib/errors/index.js';
 
 async function parseOuvrierId(params) {
@@ -38,6 +38,7 @@ async function handlePUT(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, [1]); // admin entreprise uniquement
   const ouvrierId = await parseOuvrierId(params);
   await verifyOuvrierEntreprise(ouvrierId, entrepriseId);
 
@@ -64,6 +65,7 @@ async function handleDELETE(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, [1]); // admin entreprise uniquement
   const ouvrierId = await parseOuvrierId(params);
   await verifyOuvrierEntreprise(ouvrierId, entrepriseId);
 

@@ -5,7 +5,7 @@ Application Next.js 15 (App Router) + Tailwind 3 de gestion de chantier BTP, uti
 ## Environnement et conventions
 
 - **Base de données** : MySQL local sous WAMP, base `onlinereports` (`localhost`, `root`). Ignorer la configuration Aiven de `lib/database.js`.
-- **Migrations** : fichiers numérotés dans `database/migrations/` (dernière : `016_jeton_connexion.sql`), à reporter aussi dans `database/schema.sql`. Ne jamais les exécuter soi-même : donner le SQL, l'utilisateur le lance dans phpMyAdmin.
+- **Migrations** : fichiers numérotés dans `database/migrations/` (dernière : `017_limite_tentatives.sql`), à reporter aussi dans `database/schema.sql`. Ne jamais les exécuter soi-même : donner le SQL, l'utilisateur le lance dans phpMyAdmin.
 - **Git** : un seul commit par lot de travail, message en français, **sans ligne `Co-Authored-By` ni aucune mention de Claude**. Ne pas pousser sans demande explicite.
 - **Échanges** : répondre directement aux questions ; limiter les commandes à valider quand l'information est déjà connue.
 
@@ -19,7 +19,9 @@ Application Next.js 15 (App Router) + Tailwind 3 de gestion de chantier BTP, uti
 
 - **Connexion** : NextAuth (`src/app/api/auth/[...nextauth]/options.js`), credentials + Google, session JWT. Il n'y a pas d'autre route de connexion.
 - **Codes à 6 chiffres** (vérification d'email, mot de passe oublié) : tout passe par `lib/auth-codes.js` (génération `crypto`, 5 essais max par code, colonne `tentatives`). Un code est toujours lié au compte qui porte l'email : ne jamais accepter un `userId` venu du client.
-- **Limites de tentatives** : `rateLimitCheck(clé, max, fenêtre)` et `getClientIp()` dans `lib/security.js`, réglages dans `lib/security-config.js`. Compteurs en mémoire, valables pour un seul serveur Node.
+- **Limites de tentatives** : `await rateLimitCheck(clé, max, fenêtre)` et `getClientIp()` dans `lib/security.js`, réglages dans `lib/security-config.js`. Compteurs en base (table `LimiteTentative`, clé stockée en HMAC), partagés par toutes les instances ; base indisponible = tentative refusée.
+- **Emails** : tous les envois passent par `lib/email-service.js` (transporteur unique, délai de 15 s, gabarit PROJECTRA, textes échappés). Les fonctions renvoient `{ success }` et ne lèvent pas : l'appelant décide quoi afficher. Ne pas recréer de transporteur nodemailer ailleurs.
+- **Contrôles d'accès des API** : tout identifiant reçu (tâche, dépense, lot, journal, membre assigné…) est vérifié comme appartenant au chantier ou à l'entreprise de la session, pas seulement le chantier de l'URL. Les actions de gestion (ouvriers, matériel, paramètres, logo, abonnement) sont réservées au rôle entreprise 1 ; planning et lots aux rôles 1 et 2, comme les tâches.
 - **Redirection après connexion** : `homeUrlFor()` dans `lib/auth-redirect.js`, seule règle à utiliser.
 - **Session** : le jeton relit le compte en base au plus une fois par minute. Un compte bloqué perd son identité de session, et le middleware le déconnecte. Le middleware réserve aussi `/admin/*` aux admins (sans session : renvoi vers `/admin-login`, seule page de connexion admin).
 - **Middleware** : `src/middleware.js` (il doit rester dans `src/`, sinon Next l'ignore sans prévenir). Vérifier dans `.next/server/middleware-manifest.json` qu'il est bien compilé.
@@ -97,3 +99,12 @@ Les couleurs de marque sont en hex dans la config Tailwind (et non en `var()`) p
 - Marque : la plateforme s'appelle **PROJECTRA** (en majuscules ; logo `public/logo_projectra.png`, fond blanc, affiché dans une pastille blanche). Les mentions « SGTEC » et « Société de Gestion des Travaux… » restent à remplacer.
 - Landing, dans l'ordre : `LandingHero` (4 sections plein écran, chacune avec sa composition), `LandingGallery`, `LandingFeatures`, `LandingFeatureShowcase`, `LandingTestimonials`, `LandingPricing`, `LandingFAQ`, `LandingCTA`. Les fichiers de `public/images/` gardent leur nom d'origine (« Capture d'écran … ») : les référencer avec `encodeURI`.
 - Les photos de `public/images/` sont des captures d'écran provisoires (basse définition, droits non vérifiés, filigrane rogné sur 164750) : à remplacer avant la mise en ligne.
+
+### Reste à faire (technique)
+- **Noms de tables en minuscules** dans certaines requêtes (`lib/export-service.js` : `tache`, `lot`, `pointage`, `ouvrier`, `depense`, `materiel`, `chantier`, `journalchantier`). Ça fonctionne sous Windows (`lower_case_table_names = 1`), pas sur un MySQL Linux : écrire les noms comme dans `schema.sql` (`Tache`, `Chantier`…).
+- **Boutons selon le rôle** : les pages Ouvriers, Matériel, Planning, etc. montrent les actions de gestion à tous les membres ; l'API les refuse (« Vous n'avez pas les droits pour cette action »). Masquer ces actions selon `session.user.roleEntreprise`.
+- **Pointage** : `POST /api/chantiers/[id]/pointage` n'accepte que les rôles 2 et 3, donc l'admin d'entreprise (rôle 1) est refusé. Décision de l'utilisateur en attente.
+- **Dates en UTC** restantes (`toISOString().slice(0, 10)`) : `chantiers/[id]/pointage/page.jsx` (`todayISO`, `decalerJour`), retour de matériel dans `api/chantiers/[id]/materiel`, date par défaut du journal et des rapports. Passer par `dateSaisie()`. Le rapport automatique (`rapport-auto`) n'est pas à modifier.
+- **`schema.sql` / table `Message`** : `schema.sql` décrit `date_lecture`, `reponse_admin`, `date_reponse`, absentes de la base réelle (`reponse`, `repondu_par`, ENUM `non_lu`/`lu`/`repondu`). Réaligner `schema.sql` sur la base.
+- **Page Paramètres d'un compte particulier** (sans entreprise) : l'API répond « Entreprise non trouvée » (401) ; vérifier ce que la page affiche alors.
+- **Tests automatisés** (phase 4) et **Stripe** (reporté).

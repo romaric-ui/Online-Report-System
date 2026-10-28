@@ -41,8 +41,8 @@ export const authOptions = {
           // Limite par email (non falsifiable) et par IP
           const { login } = SECURITY_CONFIG.rateLimits;
           const ip = getClientIp(req?.headers);
-          const byEmail = rateLimitCheck(`login:${email}`, login.maxAttempts, login.windowMs);
-          const byIp = rateLimitCheck(`login-ip:${ip}`, login.maxAttemptsPerIp, login.windowMs);
+          const byEmail = await rateLimitCheck(`login:${email}`, login.maxAttempts, login.windowMs);
+          const byIp = await rateLimitCheck(`login-ip:${ip}`, login.maxAttemptsPerIp, login.windowMs);
           if (!byEmail.allowed || !byIp.allowed) {
             throw new Error('RATE_LIMITED');
           }
@@ -56,7 +56,7 @@ export const authOptions = {
           const isValid = await bcrypt.compare(credentials.password, user.mot_de_passe);
           if (!isValid) return null;
 
-          rateLimitReset(`login:${email}`);
+          await rateLimitReset(`login:${email}`);
 
           if (user.statut === 'bloque') {
             throw new Error('ACCOUNT_BLOCKED');

@@ -129,6 +129,16 @@ CREATE TABLE IF NOT EXISTS JetonConnexion (
 ) ENGINE=InnoDB;
 
 -- ----------------------------------------------------------
+-- Compteurs des limites de tentatives (clé stockée en HMAC-SHA256)
+-- ----------------------------------------------------------
+CREATE TABLE IF NOT EXISTS LimiteTentative (
+  cle_hash     CHAR(64)      NOT NULL PRIMARY KEY,
+  compteur     INT UNSIGNED  NOT NULL DEFAULT 0,
+  fin_fenetre  DATETIME(3)   NOT NULL,
+  INDEX idx_fin_fenetre (fin_fenetre)
+) ENGINE=InnoDB;
+
+-- ----------------------------------------------------------
 -- Table des données de formulaire (champs dynamiques)
 -- ----------------------------------------------------------
 CREATE TABLE IF NOT EXISTS DonneesFormulaire (

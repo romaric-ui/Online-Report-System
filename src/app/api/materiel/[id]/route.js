@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { materielRepo } from '../../../../../lib/repositories/materiel.repository.js';
 import { apiHandler, successResponse } from '../../../../../lib/api-response.js';
-import { requireTenant } from '../../../../../lib/tenant.js';
+import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../lib/errors/index.js';
 
 async function parseMaterielId(params) {
@@ -35,6 +35,7 @@ async function handlePUT(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, [1]); // admin entreprise uniquement
   const materielId = await parseMaterielId(params);
   await verifyMaterielEntreprise(materielId, entrepriseId);
 
@@ -62,6 +63,7 @@ async function handleDELETE(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, [1]); // admin entreprise uniquement
   const materielId = await parseMaterielId(params);
   await verifyMaterielEntreprise(materielId, entrepriseId);
 

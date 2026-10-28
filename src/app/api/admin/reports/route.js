@@ -3,20 +3,7 @@ import { authOptions } from '../../auth/[...nextauth]/options';
 import { reportRepo } from '../../../../../lib/repositories/report.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { AuthenticationError, AuthorizationError, ValidationError, NotFoundError } from '../../../../../lib/errors/index.js';
-import { echapperHtml } from '../../../../../lib/security';
-import nodemailer from 'nodemailer';
-
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASSWORD,
-  },
-  // Un serveur SMTP muet ne doit pas bloquer l'administrateur plus de quelques secondes
-  connectionTimeout: 15000,
-  greetingTimeout: 15000,
-  socketTimeout: 15000,
-});
+import { sendReportDecisionEmail } from '../../../../../lib/email-service.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -117,51 +104,17 @@ async function handlePUT(request) {
     await reportRepo.reject(id_rapport, session.user.id, commentaire_admin || null);
   }
 
-  let emailEnvoye = false;
-  try {
-    const info = rapportInfo[0];
-    const e = (v) => echapperHtml(v);
-    const valide = statut === 'valide';
-    const couleur = valide ? '#1E7B45' : '#B42318';
-
-    await transporter.sendMail({
-      from: process.env.EMAIL_USER,
-      to: info.email,
-      subject: `Rapport ${info.numero_rapport || ''} ${valide ? 'validé' : 'rejeté'} - PROJECTRA`,
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C2329;">
-          <div style="background: #1C2329; padding: 24px 30px; border-bottom: 4px solid #EF5B0C;">
-            <h1 style="color: #ECEFF1; margin: 0; font-size: 22px; letter-spacing: 0.06em;">PROJECTRA</h1>
-          </div>
-          <div style="padding: 30px; background: #F4F6F7;">
-            <p style="font-size: 16px;">Bonjour ${e(info.prenom)} ${e(info.nom)},</p>
-            <div style="background: #FFFFFF; padding: 20px; border: 1px solid #E3E7EA; border-left: 4px solid ${couleur}; margin: 20px 0;">
-              <h2 style="color: ${couleur}; margin-top: 0; font-size: 18px;">Rapport ${valide ? 'validé' : 'rejeté'}</h2>
-              <p style="color: #5C6873; margin: 10px 0;"><strong>Chantier :</strong> ${e(info.nom_chantier)}</p>
-              <p style="color: #5C6873; margin: 10px 0;"><strong>N° de rapport :</strong> ${e(info.numero_rapport)}</p>
-              ${commentaire_admin ? `
-                <div style="background: #F4F6F7; padding: 15px; margin-top: 15px;">
-                  <p style="margin: 0;"><strong>Commentaire de l’administrateur :</strong></p>
-                  <p style="color: #5C6873; margin: 10px 0 0 0; white-space: pre-wrap;">${e(commentaire_admin)}</p>
-                </div>
-              ` : ''}
-            </div>
-            <div style="text-align: center; margin-top: 30px;">
-              <a href="${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/dashboard" style="background: #FF7426; color: #0B0F13; padding: 12px 30px; text-decoration: none; border-radius: 999px; display: inline-block; font-weight: bold;">
-                Voir mes rapports
-              </a>
-            </div>
-            <p style="color: #76818B; font-size: 12px; text-align: center; margin-top: 30px;">
-              Ceci est un email automatique, merci de ne pas y répondre.
-            </p>
-          </div>
-        </div>
-      `,
-    });
-    emailEnvoye = true;
-  } catch (emailError) {
-    console.error('⚠️ Erreur envoi email:', emailError);
-  }
+  // La décision est enregistrée même si l'email échoue ; la page le signale
+  const info = rapportInfo[0];
+  const envoi = await sendReportDecisionEmail({
+    to: info.email,
+    nomDestinataire: [info.prenom, info.nom].filter(Boolean).join(' '),
+    nomChantier: info.nom_chantier,
+    numeroRapport: info.numero_rapport,
+    valide: statut === 'valide',
+    commentaire: commentaire_admin,
+  });
+  const emailEnvoye = envoi.success;
 
   return successResponse({ message: `Rapport ${statut} avec succès`, emailSent: emailEnvoye });
 }

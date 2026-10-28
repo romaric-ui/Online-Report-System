@@ -4,23 +4,8 @@ import { messageRepo } from '../../../../../../lib/repositories/message.reposito
 import { successResponse, errorResponse } from '../../../../../../lib/api-response.js';
 import { AppError, AuthorizationError, ValidationError, NotFoundError } from '../../../../../../lib/errors/index.js';
 import { createNotification } from '../../../../../../lib/notifications';
-import { echapperHtml, validateId } from '../../../../../../lib/security';
-import nodemailer from 'nodemailer';
-
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASSWORD,
-  },
-  // Un serveur SMTP muet ne doit pas bloquer l'administrateur plus de quelques secondes
-  connectionTimeout: 15000,
-  greetingTimeout: 15000,
-  socketTimeout: 15000,
-  tls: {
-    rejectUnauthorized: false
-  }
-});
+import { validateId } from '../../../../../../lib/security';
+import { sendMessageReplyEmail } from '../../../../../../lib/email-service.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -65,40 +50,13 @@ async function handlePOST(request) {
     throw new ValidationError('Ce message n’a pas d’adresse email de réponse');
   }
 
-  const e = echapperHtml;
-  const nomDestinataire = [message.prenom, message.nom].filter(Boolean).join(' ');
-
-  try {
-    await transporter.sendMail({
-      from: `"PROJECTRA - Support" <${process.env.EMAIL_USER}>`,
-      to: message.email,
-      subject: `Re: ${message.sujet || 'Votre message'} - PROJECTRA`,
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #1C2329;">
-          <div style="background: #1C2329; padding: 24px 30px; border-bottom: 4px solid #EF5B0C;">
-            <h1 style="color: #ECEFF1; margin: 0; font-size: 22px; letter-spacing: 0.06em;">PROJECTRA</h1>
-            <p style="color: #A7B0B8; margin: 6px 0 0; font-size: 13px;">Réponse du support</p>
-          </div>
-          <div style="padding: 30px; background: #F4F6F7;">
-            <p style="font-size: 16px;">${nomDestinataire ? `Bonjour ${e(nomDestinataire)},` : 'Bonjour,'}</p>
-            <p style="color: #5C6873; line-height: 1.6;">Nous avons bien reçu votre message. Voici notre réponse :</p>
-            ${message.sujet ? `
-              <p style="color: #5C6873; font-size: 13px; margin: 20px 0 6px;"><strong>Concernant :</strong> ${e(message.sujet)}</p>
-            ` : ''}
-            <div style="background: #FFFFFF; border: 1px solid #E3E7EA; border-left: 4px solid #EF5B0C; padding: 20px; margin: 10px 0 20px;">
-              <p style="margin: 0; line-height: 1.6; white-space: pre-wrap;">${e(texte)}</p>
-            </div>
-            <p style="color: #5C6873; line-height: 1.6;">Pour toute autre question, répondez simplement à cet email.</p>
-            <p style="margin-top: 30px;"><strong>L’équipe PROJECTRA</strong></p>
-            <p style="color: #76818B; font-size: 12px; text-align: center; margin-top: 30px;">
-              © ${new Date().getFullYear()} PROJECTRA
-            </p>
-          </div>
-        </div>
-      `
-    });
-  } catch (err) {
-    console.error('Envoi de la réponse impossible:', err.message);
+  const envoi = await sendMessageReplyEmail({
+    to: message.email,
+    nomDestinataire: [message.prenom, message.nom].filter(Boolean).join(' '),
+    sujet: message.sujet,
+    reponse: texte,
+  });
+  if (!envoi.success) {
     throw new AppError('L’email n’a pas pu être envoyé. Le message reste à traiter.', 502, 'EMAIL_ERROR');
   }
 

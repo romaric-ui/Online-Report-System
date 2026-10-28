@@ -16,7 +16,7 @@ export async function POST(request) {
   try {
     const { register } = SECURITY_CONFIG.rateLimits;
     const ip = getClientIp(request.headers);
-    if (!rateLimitCheck(`register-ip:${ip}`, register.maxAttempts, register.windowMs).allowed) {
+    if (!(await rateLimitCheck(`register-ip:${ip}`, register.maxAttempts, register.windowMs)).allowed) {
       return Response.json({ error: SECURITY_MESSAGES.rateLimitExceeded }, { status: 429 });
     }
 

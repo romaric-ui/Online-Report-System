@@ -1,8 +1,9 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../auth/[...nextauth]/options';
 import { errorResponse } from '../../../../lib/api-response.js';
-import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../lib/errors/index.js';
+import { AuthenticationError, AuthorizationError, NotFoundError, ValidationError } from '../../../../lib/errors/index.js';
 import { generateChantierExport, AVAILABLE_MODULES } from '../../../../lib/export-service.js';
+import { chantierRepo } from '../../../../lib/repositories/chantier.repository.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try { return await handler(request, context); }
@@ -20,6 +21,13 @@ async function handleGET(request) {
   const chantierId = parseInt(searchParams.get('chantier_id'), 10);
   if (!chantierId || Number.isNaN(chantierId)) {
     throw new ValidationError('chantier_id requis');
+  }
+
+  // Le chantier doit appartenir à l'entreprise du compte : même réponse s'il n'existe pas,
+  // pour ne pas révéler les chantiers des autres entreprises
+  const chantier = await chantierRepo.findOneBy('id_chantier = ?', [chantierId]);
+  if (!chantier || parseInt(chantier.id_entreprise, 10) !== parseInt(session.user.entrepriseId, 10)) {
+    throw new NotFoundError('Chantier introuvable');
   }
 
   const modulesParam = searchParams.get('modules') || '';

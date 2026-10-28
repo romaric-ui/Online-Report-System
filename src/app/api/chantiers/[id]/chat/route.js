@@ -107,7 +107,11 @@ async function handlePOST(request, { params }) {
   const type_message = ['texte', 'photo', 'document'].includes(body.type_message)
     ? body.type_message
     : 'texte';
+  // Seul un fichier de ce chantier peut être joint (pas d'adresse externe ni javascript:)
   const fichier_url  = body.fichier_url || null;
+  if (fichier_url && (!String(fichier_url).startsWith(`/uploads/chantiers/${chantierId}/`) || String(fichier_url).includes('..'))) {
+    throw new ValidationError('Fichier joint invalide');
+  }
   const userId       = parseInt(session.user.id, 10);
 
   const conversationId = await getOrCreateConversation(chantierId);

@@ -62,7 +62,7 @@ async function handleGET() {
   const reports = await reportRepo.raw(
     `SELECT r.*, u.nom AS createur_nom, u.prenom AS createur_prenom
      FROM Rapport r
-     JOIN utilisateur u ON r.id_utilisateur = u.id_utilisateur
+     JOIN Utilisateur u ON r.id_utilisateur = u.id_utilisateur
      WHERE r.id_utilisateur = ?
      ORDER BY r.date_creation DESC`,
     [session.user.id]
@@ -140,8 +140,9 @@ async function handlePUT(request) {
     'numero_affaire', 'numero_rapport', 'nom_chantier', 'adresse_chantier',
     'date_visite', 'phase', 'equipe_presente', 'materiel_utilise',
     'objectifs_limites', 'deroulement', 'investigation', 'autres_points',
-    'conclusion', 'photo_couverture', 'statut', 'titre', 'description',
+    'conclusion', 'photo_couverture', 'titre', 'description',
   ]);
+  // `statut` n'est jamais modifiable par l'auteur : seule l'administration valide ou rejette
 
   const fields = Object.keys(updateData).filter(
     (key) => updateData[key] !== undefined && ALLOWED_COLUMNS.has(key)
@@ -155,6 +156,8 @@ async function handlePUT(request) {
       ? JSON.stringify(updateData[field])
       : updateData[field];
   });
+  // Un rapport modifié repart en attente de validation
+  sanitizedData.statut = 'en_attente';
 
   await reportRepo.update(id_rapport, sanitizedData);
 

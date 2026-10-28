@@ -4,8 +4,8 @@ import { tacheRepo } from '../../../../../../lib/repositories/tache.repository.j
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { calculateCPM } from '../../../../../../lib/algorithms/cpm.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant } from '../../../../../../lib/tenant.js';
-import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
+import { AuthenticationError, AuthorizationError, NotFoundError, ValidationError } from '../../../../../../lib/errors/index.js';
 
 async function parseChantierId(params) {
   const resolvedParams = await params;
@@ -100,6 +100,7 @@ async function handlePOST(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, [1, 2]); // comme la modification des tâches
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -116,6 +117,13 @@ async function handlePOST(request, { params }) {
     throw new ValidationError('type_lien doit être FS, FF, SS ou SF');
   }
 
+  // Les deux tâches doivent appartenir à ce chantier
+  const lies = await tacheRepo.raw(
+    'SELECT COUNT(*) AS n FROM Tache WHERE id_chantier = ? AND id_tache IN (?, ?)',
+    [chantierId, parseInt(id_predecesseur, 10), parseInt(id_successeur, 10)]
+  );
+  if (Number(lies[0]?.n) !== 2) throw new NotFoundError('Tâche introuvable sur ce chantier');
+
   await tacheRepo.raw(
     'INSERT INTO DependanceTache (id_predecesseur, id_successeur, type_lien, delai_jours) VALUES (?, ?, ?, ?)',
     [parseInt(id_predecesseur, 10), parseInt(id_successeur, 10), type_lien, parseInt(delai_jours, 10) || 0]
@@ -131,6 +139,7 @@ async function handlePUT(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, [1, 2]); // comme la modification des tâches
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -139,13 +148,20 @@ async function handlePUT(request, { params }) {
 
   if (!id_tache) throw new ValidationError('id_tache est requis');
 
+  const tache = await tacheRepo.findOneBy('id_tache = ? AND id_chantier = ?', [parseInt(id_tache, 10), chantierId]);
+  if (!tache) throw new NotFoundError('Tâche introuvable sur ce chantier');
+  if (updates.parent_id) {
+    const parent = await tacheRepo.findOneBy('id_tache = ? AND id_chantier = ?', [parseInt(updates.parent_id, 10), chantierId]);
+    if (!parent) throw new ValidationError('Tâche parente introuvable sur ce chantier');
+  }
+
   const allowed = ['duree_jours', 'date_debut', 'date_fin_prevue', 'nom', 'couleur', 'parent_id'];
   const filtered = Object.fromEntries(
     Object.entries(updates).filter(([k]) => allowed.includes(k))
   );
 
   if (Object.keys(filtered).length > 0) {
-    await tacheRepo.update(parseInt(id_tache, 10), filtered);
+    await tacheRepo.update(tache.id_tache, filtered);
   }
 
   await recalcAndSaveCPM(chantierId);

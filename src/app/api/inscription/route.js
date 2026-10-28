@@ -42,7 +42,7 @@ async function generateUniqueSlug(name) {
 async function handlePOST(request) {
   const { register } = SECURITY_CONFIG.rateLimits;
   const ip = getClientIp(request.headers);
-  if (!rateLimitCheck(`register-ip:${ip}`, register.maxAttempts, register.windowMs).allowed) {
+  if (!(await rateLimitCheck(`register-ip:${ip}`, register.maxAttempts, register.windowMs)).allowed) {
     return Response.json({ error: { message: SECURITY_MESSAGES.rateLimitExceeded } }, { status: 429 });
   }
 

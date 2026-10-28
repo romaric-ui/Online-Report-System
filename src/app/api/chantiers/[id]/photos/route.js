@@ -132,6 +132,15 @@ async function handlePOST(request, { params }) {
   const body = await parsePhotoRequest(request);
   const { type_photo, legende, latitude, longitude, id_journal, base64Image } = body;
 
+  // Le journal lié doit être celui de ce chantier
+  if (id_journal) {
+    const journaux = await photoRepo.raw(
+      'SELECT 1 FROM JournalChantier WHERE id_journal = ? AND id_chantier = ? LIMIT 1',
+      [parseInt(id_journal, 10), chantierId]
+    );
+    if (!journaux.length) throw new ValidationError('Journal introuvable sur ce chantier');
+  }
+
   const url = await savePhotoFile(chantierId, { file: body.file, base64Image });
 
   const photo = await photoRepo.create({

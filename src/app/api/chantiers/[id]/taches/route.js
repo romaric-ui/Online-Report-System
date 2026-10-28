@@ -32,6 +32,18 @@ async function verifyChantierEntreprise(chantierId, entrepriseId) {
   return chantier;
 }
 
+// Un lot doit être celui du chantier, une personne assignée doit être membre de l'entreprise
+async function verifierLiens(chantierId, entrepriseId, { id_lot, assignee_a }) {
+  if (id_lot) {
+    const lots = await tacheRepo.raw('SELECT 1 FROM Lot WHERE id_lot = ? AND id_chantier = ? LIMIT 1', [parseInt(id_lot, 10), chantierId]);
+    if (!lots.length) throw new ValidationError('Lot introuvable sur ce chantier');
+  }
+  if (assignee_a) {
+    const membres = await tacheRepo.raw('SELECT 1 FROM Utilisateur WHERE id_utilisateur = ? AND id_entreprise = ? LIMIT 1', [parseInt(assignee_a, 10), entrepriseId]);
+    if (!membres.length) throw new ValidationError('La personne assignée ne fait pas partie de l’entreprise');
+  }
+}
+
 async function handleGET(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
@@ -83,6 +95,8 @@ async function handlePOST(request, { params }) {
   if (date_debut && date_fin_prevue && date_fin_prevue < date_debut) {
     throw new ValidationError('La date de fin doit être supérieure ou égale à la date de début');
   }
+
+  await verifierLiens(chantierId, entrepriseId, { id_lot, assignee_a });
 
   const tache = await tacheRepo.create({
     id_chantier: chantierId,
@@ -144,6 +158,8 @@ async function handlePUT(request, { params }) {
   if (Object.keys(sanitizedData).length === 0) {
     throw new ValidationError('Aucune donnée valide à mettre à jour');
   }
+
+  await verifierLiens(chantierId, entrepriseId, sanitizedData);
 
   const mergedDebut     = sanitizedData.date_debut     !== undefined ? sanitizedData.date_debut     : tache.date_debut;
   const mergedFinPrevue = sanitizedData.date_fin_prevue !== undefined ? sanitizedData.date_fin_prevue : tache.date_fin_prevue;

@@ -3,7 +3,7 @@ import { authOptions } from '../../../auth/[...nextauth]/options';
 import { BaseRepository } from '../../../../../../lib/repositories/base.repository.js';
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 
 const lotRepo = new BaseRepository('Lot', 'id_lot');
@@ -54,6 +54,7 @@ async function handlePOST(request, { params }) {
   }
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, [1, 2]); // comme la création des tâches
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 

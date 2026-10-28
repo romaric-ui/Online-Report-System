@@ -19,8 +19,8 @@ export async function POST(request) {
 
     const { codeSend } = SECURITY_CONFIG.rateLimits;
     const ip = getClientIp(request.headers);
-    const byEmail = rateLimitCheck(`code-send:${cleanEmail}`, codeSend.maxAttempts, codeSend.windowMs);
-    const byIp = rateLimitCheck(`code-send-ip:${ip}`, codeSend.maxAttemptsPerIp, codeSend.windowMs);
+    const byEmail = await rateLimitCheck(`code-send:${cleanEmail}`, codeSend.maxAttempts, codeSend.windowMs);
+    const byIp = await rateLimitCheck(`code-send-ip:${ip}`, codeSend.maxAttemptsPerIp, codeSend.windowMs);
     if (!byEmail.allowed || !byIp.allowed) {
       return NextResponse.json({ error: SECURITY_MESSAGES.rateLimitExceeded }, { status: 429 });
     }

@@ -3,7 +3,7 @@ import { authOptions } from '../../auth/[...nextauth]/options';
 import stripe from '../../../../../lib/stripe.js';
 import { getAbonnement } from '../../../../../lib/plan-guard.js';
 import { connectDB } from '../../../../../lib/database.js';
-import { requireTenant } from '../../../../../lib/tenant.js';
+import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { AuthenticationError, ValidationError } from '../../../../../lib/errors/index.js';
 
@@ -27,6 +27,7 @@ async function handlePOST(request) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, [1]); // admin entreprise uniquement
   const body = await request.json();
   const { planSlug, periode } = body;
 

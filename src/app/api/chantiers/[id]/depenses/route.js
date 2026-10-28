@@ -4,7 +4,7 @@ import { depenseRepo } from '../../../../../../lib/repositories/depense.reposito
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
-import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { AuthenticationError, AuthorizationError, NotFoundError, ValidationError } from '../../../../../../lib/errors/index.js';
 
 function parsePositiveInt(value, fallback) {
   const parsed = parseInt(value, 10);
@@ -92,7 +92,11 @@ async function handlePUT(request, { params }) {
     throw new ValidationError('statut doit être "validee" ou "rejetee"');
   }
 
-  await depenseRepo.update(parseInt(id_depense, 10), {
+  // La dépense doit être celle de ce chantier, sinon on validerait celle d'une autre entreprise
+  const depense = await depenseRepo.findOneBy('id_depense = ? AND id_chantier = ?', [parseInt(id_depense, 10), chantierId]);
+  if (!depense) throw new NotFoundError('Dépense introuvable');
+
+  await depenseRepo.update(depense.id_depense, {
     statut,
     valide_par: parseInt(session.user.id, 10),
   });

@@ -20,7 +20,7 @@ export async function POST(request) {
 
     const { codeVerify } = SECURITY_CONFIG.rateLimits;
     const ip = getClientIp(request.headers);
-    if (!rateLimitCheck(`code-verify-ip:${ip}`, codeVerify.maxAttemptsPerIp, codeVerify.windowMs).allowed) {
+    if (!(await rateLimitCheck(`code-verify-ip:${ip}`, codeVerify.maxAttemptsPerIp, codeVerify.windowMs)).allowed) {
       return NextResponse.json({ error: SECURITY_MESSAGES.rateLimitExceeded }, { status: 429 });
     }
 

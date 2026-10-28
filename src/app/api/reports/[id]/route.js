@@ -8,8 +8,9 @@ const ALLOWED_COLUMNS = new Set([
   'numero_affaire', 'numero_rapport', 'nom_chantier', 'adresse_chantier',
   'date_visite', 'phase', 'equipe_presente', 'materiel_utilise',
   'objectifs_limites', 'deroulement', 'investigation', 'autres_points',
-  'conclusion', 'photo_couverture', 'statut', 'titre', 'description',
+  'conclusion', 'photo_couverture', 'titre', 'description',
 ]);
+// `statut` n'est jamais modifiable par l'auteur : seule l'administration valide ou rejette
 
 function parseReportId(params) {
   const { id } = params;
@@ -51,6 +52,8 @@ async function handlePUT(request, { params }) {
       ? JSON.stringify(updateData[field])
       : updateData[field];
   });
+  // Un rapport modifié repart en attente de validation
+  sanitizedData.statut = 'en_attente';
 
   await reportRepo.update(reportId, sanitizedData);
   return successResponse({ message: 'Rapport modifié avec succès' });
