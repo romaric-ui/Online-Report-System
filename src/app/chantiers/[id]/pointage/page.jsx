@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Save, Clock, Check, ChevronLeft, ChevronRight, Users } from 'lucide-react';
-import { Alerte, Chargement, EnTetePage, EtatVide } from '../../../components/app/AppKit';
+import { Alerte, Chargement, dateSaisie, EnTetePage, EtatVide } from '../../../components/app/AppKit';
 
 const STATUTS = {
   present: { label: 'Présent', point: 'bg-app-success' },
@@ -14,12 +14,12 @@ const STATUTS = {
 
 const LIGNE_VIDE = { heure_arrivee: '', heure_depart: '', statut: 'present', note: '' };
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+const todayISO = () => dateSaisie(new Date());
 
 function decalerJour(iso, n) {
   const d = new Date(`${iso}T12:00:00`);
   d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
+  return dateSaisie(d);
 }
 
 function calcHeures(arrivee, depart) {

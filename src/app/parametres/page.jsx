@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import AppLayout from '../components/AppLayout';
 import FenetreAbonnement from '../components/app/FenetreAbonnement';
-import { Alerte, Champ, Chargement, EnTetePage, Panneau } from '../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, Panneau, useDroits } from '../components/app/AppKit';
 import { Upload, Save, Loader2, CheckCircle2, Building2, Lock, Zap } from 'lucide-react';
 
 const COULEUR_DEFAUT = '#2563eb';
@@ -27,6 +27,8 @@ const FONCTIONS_PRO = [
 export default function ParametresPage() {
   const { data: session, status } = useSession();
   const isParticulier = !session?.user?.entrepriseId;
+  // Seul l'admin d'entreprise enregistre (PUT /api/parametres) ; les particuliers n'ont pas encore de réglages stockés
+  const modifiable = useDroits()('gererEntreprise');
 
   const [form, setForm] = useState({
     nom: '', logo_url: '', couleur_principale: COULEUR_DEFAUT,
@@ -119,12 +121,12 @@ export default function ParametresPage() {
 
   return (
     <AppLayout>
-      <form onSubmit={handleSave} className="max-w-3xl">
+      <form onSubmit={modifiable ? handleSave : (e) => e.preventDefault()} className="max-w-3xl">
         <EnTetePage
           niveau="h1"
           titre="Paramètres"
           description={isParticulier ? 'Personnalisez vos rapports d’inspection.' : 'L’identité de votre entreprise et l’apparence de vos rapports PDF.'}
-          actions={(
+          actions={modifiable && (
             <button type="submit" disabled={saving} className="btn btn-primary">
               {saving ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : saved ? <CheckCircle2 className="w-4 h-4" aria-hidden="true" /> : <Save className="w-4 h-4" aria-hidden="true" />}
               {saving ? 'Enregistrement…' : saved ? 'Enregistré' : 'Enregistrer'}
@@ -135,6 +137,9 @@ export default function ParametresPage() {
         <div className="space-y-6">
           <Alerte>{error}</Alerte>
           {saved && <Alerte ton="succes">Paramètres enregistrés.</Alerte>}
+          {!modifiable && !isParticulier && (
+            <Alerte ton="info">Seul l’administrateur de l’entreprise peut modifier ces paramètres.</Alerte>
+          )}
 
           {/* Bannière plan gratuit (particuliers) */}
           {isParticulier && (
@@ -150,9 +155,10 @@ export default function ParametresPage() {
             </div>
           )}
 
+          <fieldset disabled={!modifiable} className="space-y-6 min-w-0">
           {isParticulier ? (
             <Panneau titre="Informations personnelles">
-              <Champ label="Nom affiché dans les rapports" htmlFor="pa-nom">
+              <Champ label="Nom affiché dans les rapports" htmlFor="pa-nom" aide="Modifiable depuis votre profil.">
                 <input id="pa-nom" type="text" value={form.nom || ''} onChange={set('nom')} className="input-neu" placeholder="Votre nom complet" />
               </Champ>
             </Panneau>
@@ -247,6 +253,7 @@ export default function ParametresPage() {
               </div>
             </div>
           </Panneau>
+          </fieldset>
 
           {/* Fonctions Pro verrouillées (particuliers) */}
           {isParticulier && (

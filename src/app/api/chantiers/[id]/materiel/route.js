@@ -7,6 +7,7 @@ import { requireTenant } from '../../../../../../lib/tenant.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { checkFeature } from '../../../../../../lib/plan-guard.js';
 import { connectDB } from '../../../../../../lib/database.js';
+import { jourLocal } from '../../../../../../lib/dates.js';
 
 async function parseChantierId(params) {
   const resolvedParams = await params;
@@ -89,7 +90,7 @@ async function handlePUT(request, { params }) {
     `UPDATE AffectationMateriel
      SET date_retour = ?, etat_retour = ?
      WHERE id_affectation = ? AND id_chantier = ?`,
-    [date_retour || new Date().toISOString().slice(0, 10), etat_retour || null, parseInt(id_affectation, 10), chantierId]
+    [date_retour || jourLocal(), etat_retour || null, parseInt(id_affectation, 10), chantierId]
   );
 
   if (result.affectedRows === 0) throw new ValidationError('Affectation introuvable');

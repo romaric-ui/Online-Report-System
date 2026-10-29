@@ -1,7 +1,10 @@
 'use client';
 // Briques communes du contenu des pages de l'app (hors landing) : uniquement des rôles app-*.
 import { useCallback, useRef, useState } from 'react';
+import { useSession } from 'next-auth/react';
 import { Loader2 } from 'lucide-react';
+import { aLeDroit } from '../../../../lib/droits';
+import { jourLocal } from '../../../../lib/dates';
 export { Alerte } from '../auth/AuthKit';
 
 /** Titre de section de page (le h1 est porté par l'en-tête du chantier ou de la page). */
@@ -105,11 +108,7 @@ export function Progression({ valeur, label, className = '' }) {
  * couper la chaîne donnerait la veille.
  */
 export function dateSaisie(d) {
-  if (!d) return '';
-  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-  const x = new Date(d);
-  if (Number.isNaN(x.getTime())) return '';
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  return d ? jourLocal(d) : '';
 }
 
 /** Libellé + champ, pour les formulaires des modales. */
@@ -184,4 +183,14 @@ export function useFenetreSaisie(message = 'Abandonner la saisie en cours ?') {
     terminer();
   }, [message, terminer]);
   return { ouvert, ouvrir, fermer, terminer, onModifie };
+}
+
+/**
+ * Droits du membre connecté (lib/droits.js) : peut('gererChantier') masque les actions que l'API refuserait.
+ * Faux tant que la session charge, pour ne pas faire apparaître puis disparaître les boutons.
+ */
+export function useDroits() {
+  const { data: session } = useSession();
+  const role = session?.user?.roleEntreprise;
+  return useCallback((droit) => aLeDroit(role, droit), [role]);
 }

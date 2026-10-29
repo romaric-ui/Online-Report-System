@@ -4,6 +4,7 @@ import { chantierRepo } from '../../../../../lib/repositories/chantier.repositor
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { requireTenant } from '../../../../../lib/tenant.js';
 import { AuthenticationError } from '../../../../../lib/errors/index.js';
+import { jourLocal } from '../../../../../lib/dates.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -31,8 +32,8 @@ async function handleGET() {
   dimanche.setDate(lundi.getDate() + 6);
   dimanche.setHours(23, 59, 59, 999);
 
-  const lundiStr    = lundi.toISOString().slice(0, 10);
-  const dimancheStr = dimanche.toISOString().slice(0, 10);
+  const lundiStr    = jourLocal(lundi);
+  const dimancheStr = jourLocal(dimanche);
 
   const [
     resumeStats,

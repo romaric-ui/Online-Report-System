@@ -4,6 +4,7 @@ import stripe from '../../../../../lib/stripe.js';
 import { getAbonnement } from '../../../../../lib/plan-guard.js';
 import { connectDB } from '../../../../../lib/database.js';
 import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../lib/droits.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { AuthenticationError, ValidationError } from '../../../../../lib/errors/index.js';
 
@@ -20,7 +21,7 @@ async function handlePOST() {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1]); // admin entreprise uniquement
+  requireRole(session, DROITS.gererEntreprise);
   const abonnement   = await getAbonnement(entrepriseId);
 
   if (!abonnement?.stripe_subscription_id) {

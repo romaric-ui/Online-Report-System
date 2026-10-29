@@ -4,6 +4,7 @@ import { budgetRepo } from '../../../../../../lib/repositories/budget.repository
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { checkFeature } from '../../../../../../lib/plan-guard.js';
 
@@ -27,7 +28,7 @@ async function handleGET(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1, 2, 3]); // admin + chef de chantier + conducteur de travaux
+  requireRole(session, DROITS.suivreBudget);
   await checkFeature(entrepriseId, 'budget');
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
@@ -41,7 +42,7 @@ async function handlePOST(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1]); // admin entreprise uniquement
+  requireRole(session, DROITS.gererBudget);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -69,7 +70,7 @@ async function handlePUT(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1]); // admin entreprise uniquement
+  requireRole(session, DROITS.gererBudget);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 

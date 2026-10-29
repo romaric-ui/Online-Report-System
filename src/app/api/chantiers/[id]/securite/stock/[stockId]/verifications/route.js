@@ -6,6 +6,7 @@ import { connectDB } from '../../../../../../../../../lib/database.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../../../../lib/api-response.js';
 import { requireTenant } from '../../../../../../../../../lib/tenant.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../../../lib/errors/index.js';
+import { jourLocal } from '../../../../../../../../../lib/dates.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -67,11 +68,11 @@ async function handlePOST(request, { params }) {
   const { resultat, observations, actions_correctives } = body;
   if (!resultat) throw new ValidationError('resultat est requis');
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = jourLocal();
   const freq  = parseInt(article.frequence_verification_jours || 90, 10);
   const prochaine = new Date();
   prochaine.setDate(prochaine.getDate() + freq);
-  const prochaineStr = prochaine.toISOString().slice(0, 10);
+  const prochaineStr = jourLocal(prochaine);
 
   const db = await connectDB();
   const [result] = await db.query(

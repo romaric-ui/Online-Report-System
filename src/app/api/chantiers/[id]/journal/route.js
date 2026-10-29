@@ -4,7 +4,9 @@ import { journalRepo } from '../../../../../../lib/repositories/journal.reposito
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { jourLocal } from '../../../../../../lib/dates.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -56,7 +58,7 @@ async function handlePOST(request, { params }) {
   }
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1, 2]); // admin entreprise + chef de chantier
+  requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -73,7 +75,7 @@ async function handlePOST(request, { params }) {
 
   const journal = await journalRepo.create({
     id_chantier: chantierId,
-    date_journal: date_journal || new Date().toISOString().split('T')[0],
+    date_journal: date_journal || jourLocal(),
     meteo: meteo || null,
     resume: resume || null,
     travaux_realises: travaux_realises || null,

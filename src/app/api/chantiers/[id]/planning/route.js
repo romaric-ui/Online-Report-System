@@ -5,7 +5,9 @@ import { chantierRepo } from '../../../../../../lib/repositories/chantier.reposi
 import { calculateCPM } from '../../../../../../lib/algorithms/cpm.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, NotFoundError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { jourDecale, jourLocal } from '../../../../../../lib/dates.js';
 
 async function parseChantierId(params) {
   const resolvedParams = await params;
@@ -72,14 +74,12 @@ async function handleGET(request, { params }) {
 
   const dateDebutProjet = taches
     .filter(t => t.date_debut)
-    .map(t => (typeof t.date_debut === 'string' ? t.date_debut : t.date_debut.toISOString().slice(0, 10)))
+    .map(t => jourLocal(t.date_debut))
     .sort()[0] || null;
 
   let dateFinEstimee = null;
   if (dateDebutProjet && dureeTotale > 0) {
-    const d = new Date(dateDebutProjet);
-    d.setDate(d.getDate() + dureeTotale);
-    dateFinEstimee = d.toISOString().slice(0, 10);
+    dateFinEstimee = jourDecale(dureeTotale, dateDebutProjet);
   }
 
   return successResponse({
@@ -100,7 +100,7 @@ async function handlePOST(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1, 2]); // comme la modification des tâches
+  requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -139,7 +139,7 @@ async function handlePUT(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1, 2]); // comme la modification des tâches
+  requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 

@@ -3,6 +3,7 @@ import { authOptions } from '../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../lib/repositories/chantier.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../lib/tenant.js';
+import { DROITS } from '../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../lib/errors/index.js';
 import { checkPlanLimit } from '../../../../lib/plan-guard.js';
 
@@ -49,7 +50,7 @@ async function handlePOST(request) {
   }
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1, 2]); // admin entreprise + chef de chantier
+  requireRole(session, DROITS.gererChantier);
   await checkPlanLimit(entrepriseId, 'chantier');
   const body = await request.json();
   const {

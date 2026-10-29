@@ -4,6 +4,7 @@ import { errorResponse } from '../../../../lib/api-response.js';
 import { AuthenticationError, AuthorizationError, NotFoundError, ValidationError } from '../../../../lib/errors/index.js';
 import { generateChantierExport, AVAILABLE_MODULES } from '../../../../lib/export-service.js';
 import { chantierRepo } from '../../../../lib/repositories/chantier.repository.js';
+import { jourLocal } from '../../../../lib/dates.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try { return await handler(request, context); }
@@ -51,7 +52,7 @@ async function handleGET(request) {
 
   // Nom de fichier lisible, sans caractères spéciaux
   const safeName = chantierNom.replace(/[^a-zA-Z0-9À-ÿ _-]/g, '').substring(0, 50);
-  const dateStr  = new Date().toISOString().split('T')[0];
+  const dateStr  = jourLocal();
   const filename = `Export_${safeName}_${dateStr}.xlsx`;
 
   return new Response(buffer, {

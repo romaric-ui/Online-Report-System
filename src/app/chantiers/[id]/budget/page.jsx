@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { Wallet, Plus, Check, X, Receipt } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, dateSaisie } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, dateSaisie, useDroits } from '../../../components/app/AppKit';
 
 const CATEGORIE_LABELS = {
   materiaux: 'Matériaux',
@@ -32,6 +32,8 @@ const DEPENSE_VIDE = () => ({ libelle: '', montant: '', date_depense: aujourdhui
 
 export default function ChantierBudgetPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  // Tout membre qui voit la page saisit des dépenses ; budget et validation : admin d'entreprise
+  const gererBudget = useDroits()('gererBudget');
 
   const [synthese, setSynthese] = useState(null);
   const [depenses, setDepenses] = useState([]);
@@ -162,7 +164,7 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
         titre="Budget et dépenses"
         description="Le budget du chantier et chaque dépense, validée ou en attente."
         actions={<>
-          {synthese && <button type="button" onClick={ouvrirBudget} className="btn btn-soft">Modifier le budget</button>}
+          {synthese && gererBudget && <button type="button" onClick={ouvrirBudget} className="btn btn-soft">Modifier le budget</button>}
           <button type="button" onClick={() => { setDepenseForm(DEPENSE_VIDE()); setDepenseError(''); setShowDepense(true); }} className="btn btn-primary">
             <Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle dépense
           </button>
@@ -173,8 +175,9 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
 
       {error && !synthese ? null : !synthese ? (
         <div className="mb-6">
-          <EtatVide icone={Wallet} titre="Aucun budget défini" texte="Fixez le budget du chantier pour suivre sa consommation au fil des dépenses."
-            action={<button type="button" onClick={ouvrirBudget} className="btn btn-primary">Définir le budget</button>} />
+          <EtatVide icone={Wallet} titre="Aucun budget défini"
+            texte={gererBudget ? 'Fixez le budget du chantier pour suivre sa consommation au fil des dépenses.' : 'L’administrateur de l’entreprise n’a pas encore fixé le budget de ce chantier.'}
+            action={gererBudget && <button type="button" onClick={ouvrirBudget} className="btn btn-primary">Définir le budget</button>} />
         </div>
       ) : (
         <>
@@ -240,7 +243,7 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <p className="font-data text-[17px] font-medium text-app-text whitespace-nowrap">{formatMontant(d.montant, devise)}</p>
-                    {d.statut === 'en_attente' && (
+                    {gererBudget && d.statut === 'en_attente' && (
                       <div className="flex gap-2">
                         <button type="button" disabled={validatingId === d.id_depense} onClick={() => handleValiderDepense(d.id_depense, 'validee')} className="btn btn-soft h-10 px-3 text-app-success">
                           <Check className="w-4 h-4" aria-hidden="true" /> Valider
@@ -258,7 +261,7 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
         )}
       </section>
 
-      <Modal isOpen={showBudget} onClose={() => setShowBudget(false)} title={synthese ? 'Modifier le budget' : 'Définir le budget'} size="sm">
+      <Modal isOpen={gererBudget && showBudget} onClose={() => setShowBudget(false)} title={synthese ? 'Modifier le budget' : 'Définir le budget'} size="sm">
         <form onSubmit={handleBudgetSubmit} className="space-y-4">
           <Alerte>{budgetError}</Alerte>
           <div className="grid grid-cols-[1fr_7rem] gap-3">

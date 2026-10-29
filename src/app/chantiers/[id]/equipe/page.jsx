@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { UserPlus, UserMinus, Users } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie, useDroits } from '../../../components/app/AppKit';
 import FormulaireOuvrier from '../../../components/ressources/FormulaireOuvrier';
 
 const aujourdhui = () => dateSaisie(new Date());
@@ -11,6 +11,8 @@ const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'nume
 
 export default function ChantierEquipePage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  // Créer dans le parc de l'entreprise est réservé à l'admin ; tout membre affecte
+  const creer = useDroits()('gererEntreprise');
 
   const [equipe, setEquipe] = useState([]);
   const [ouvriersDisponibles, setOuvriersDisponibles] = useState([]);
@@ -153,7 +155,7 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
       )}
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={creation ? 'Nouvel ouvrier' : 'Affecter un ouvrier'}>
-        {creation ? (
+        {creer && creation ? (
           <FormulaireOuvrier onSaved={ouvrierCree} onCancel={() => setCreation(false)} />
         ) : (
         <form onSubmit={handleAffecter} className="space-y-4">
@@ -166,10 +168,14 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
               ))}
             </select>
           </Champ>
-          <p className="text-[15px] text-app-muted">
-            {disponibles.length === 0 ? 'Aucun ouvrier disponible.' : 'L’ouvrier n’est pas dans la liste ?'}{' '}
-            <button type="button" onClick={() => setCreation(true)} className="font-semibold text-app-accent-text hover:underline">Créer un ouvrier</button>
-          </p>
+          {(creer || disponibles.length === 0) && (
+            <p className="text-[15px] text-app-muted">
+              {disponibles.length === 0 ? 'Aucun ouvrier disponible.' : 'L’ouvrier n’est pas dans la liste ?'}{' '}
+              {creer
+                ? <button type="button" onClick={() => setCreation(true)} className="font-semibold text-app-accent-text hover:underline">Créer un ouvrier</button>
+                : 'Demandez à l’administrateur de l’entreprise de l’ajouter.'}
+            </p>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Champ label="Date de début *" htmlFor="e-debut">
               <input id="e-debut" type="date" value={form.date_debut} onChange={handleFormChange('date_debut')} className="input-neu" required />

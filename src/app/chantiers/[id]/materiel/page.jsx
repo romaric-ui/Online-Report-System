@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { PackagePlus, PackageMinus, Wrench } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie, useDroits } from '../../../components/app/AppKit';
 import FormulaireMateriel, { CATEGORIE_LABELS, ETAT_LABELS } from '../../../components/ressources/FormulaireMateriel';
 
 const aujourdhui = () => dateSaisie(new Date());
@@ -12,6 +12,8 @@ const FORM_VIDE = () => ({ id_materiel: '', date_sortie: aujourdhui(), date_reto
 
 export default function ChantierMaterielPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  // Créer dans le parc de l'entreprise est réservé à l'admin ; tout membre affecte
+  const creer = useDroits()('gererEntreprise');
 
   const [affectations, setAffectations] = useState([]);
   const [disponible, setDisponible] = useState([]);
@@ -147,7 +149,7 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
       )}
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={creation ? 'Ajouter au parc' : 'Affecter du matériel'}>
-        {creation ? (
+        {creer && creation ? (
           <FormulaireMateriel onSaved={materielCree} onCancel={() => setCreation(false)} />
         ) : (
         <form onSubmit={handleAffecter} className="space-y-4">
@@ -162,10 +164,14 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
               ))}
             </select>
           </Champ>
-          <p className="text-[15px] text-app-muted">
-            {materielDisponible.length === 0 ? 'Aucun équipement disponible.' : 'L’équipement n’est pas dans la liste ?'}{' '}
-            <button type="button" onClick={() => setCreation(true)} className="font-semibold text-app-accent-text hover:underline">Ajouter au parc</button>
-          </p>
+          {(creer || materielDisponible.length === 0) && (
+            <p className="text-[15px] text-app-muted">
+              {materielDisponible.length === 0 ? 'Aucun équipement disponible.' : 'L’équipement n’est pas dans la liste ?'}{' '}
+              {creer
+                ? <button type="button" onClick={() => setCreation(true)} className="font-semibold text-app-accent-text hover:underline">Ajouter au parc</button>
+                : 'Demandez à l’administrateur de l’entreprise de l’ajouter.'}
+            </p>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <Champ label="Date de sortie *" htmlFor="m-sortie">
               <input id="m-sortie" type="date" value={form.date_sortie} onChange={handleFormChange('date_sortie')} className="input-neu" required />

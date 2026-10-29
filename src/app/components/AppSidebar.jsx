@@ -9,6 +9,7 @@ import {
   FileText, Eye, Zap, Download, Upload,
 } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
+import { useDroits } from './app/AppKit';
 import { ouvrirNouveauChantier } from './chantier/NouveauChantier';
 
 const isActive = (pathname, href) => {
@@ -49,7 +50,7 @@ const USER_GROUPS = [
   ] },
   { title: 'Fichiers', links: [
     { label: 'Export',        icon: Download, href: '/export' },
-    { label: 'Import tâches', icon: Upload,   href: '/import-taches' },
+    { label: 'Import tâches', icon: Upload,   href: '/import-taches', droit: 'gererChantier' },
   ] },
 ];
 
@@ -72,6 +73,7 @@ export default function AppSidebar({ onNavigate }) {
   const router = useRouter();
 
   const isAdmin = session?.user?.roleEntreprise === 1;
+  const peut = useDroits();
   const isParticulier = !session?.user?.entrepriseId;
 
   const prenom = session?.user?.prenom || session?.user?.name?.split(' ')[0] || '';
@@ -119,7 +121,7 @@ export default function AppSidebar({ onNavigate }) {
               {group.title}
             </p>
             <ul className="space-y-0.5">
-              {group.links.map((link) => {
+              {group.links.filter((link) => !link.droit || peut(link.droit)).map((link) => {
                 const active = isActive(pathname, link.href);
                 return (
                   <li key={`${link.href}-${link.label}`} className="group/nav relative">
@@ -127,7 +129,7 @@ export default function AppSidebar({ onNavigate }) {
                       href={link.href}
                       onClick={onNavigate}
                       aria-current={active ? 'page' : undefined}
-                      className={`relative flex items-center gap-3 h-sb-item pl-4 ${link.ajoutChantier ? 'pr-10' : 'pr-3'} rounded-sb border text-ui-base transition-colors duration-150 motion-reduce:transition-none ${focusRing} ${
+                      className={`relative flex items-center gap-3 h-sb-item pl-4 ${link.ajoutChantier && peut('gererChantier') ? 'pr-10' : 'pr-3'} rounded-sb border text-ui-base transition-colors duration-150 motion-reduce:transition-none ${focusRing} ${
                         active
                           ? 'bg-sb-active border-sb-border text-sb-text font-semibold'
                           : 'border-transparent text-sb-muted font-medium hover:bg-sb-hover hover:text-sb-text'
@@ -142,7 +144,7 @@ export default function AppSidebar({ onNavigate }) {
                       />
                       <span className="flex-1 truncate">{link.label}</span>
                     </Link>
-                    {link.ajoutChantier && (
+                    {link.ajoutChantier && peut('gererChantier') && (
                       <button
                         type="button"
                         onClick={() => {

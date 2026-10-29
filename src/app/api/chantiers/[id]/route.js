@@ -3,6 +3,7 @@ import { authOptions } from '../../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../lib/errors/index.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -51,7 +52,7 @@ async function handlePUT(request, { params }) {
   }
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1, 2]); // admin entreprise + chef de chantier
+  requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -85,7 +86,7 @@ async function handleDELETE(request, { params }) {
   }
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1, 2]); // admin entreprise + chef de chantier
+  requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
   await chantierRepo.delete(chantierId);

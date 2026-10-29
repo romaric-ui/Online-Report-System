@@ -3,6 +3,7 @@ import { authOptions } from '../../../../auth/[...nextauth]/options';
 import { errorResponse, successResponse } from '../../../../../../../lib/api-response.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../lib/errors/index.js';
 import { requireTenant, requireRole } from '../../../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../../../lib/droits.js';
 import { chantierRepo } from '../../../../../../../lib/repositories/chantier.repository.js';
 import { generateImportTemplate, parseImportFile, importTaches } from '../../../../../../../lib/import-taches-service.js';
 
@@ -49,7 +50,7 @@ async function handleGET(request, { params }) {
 // POST — Importer un fichier Excel/CSV
 async function handlePOST(request, { params }) {
   const { session, chantierId } = await authorizeChantier(params);
-  requireRole(session, [1, 2]); // admin entreprise + chef de chantier (comme la création unitaire)
+  requireRole(session, DROITS.gererChantier);
 
   // Récupérer le fichier
   const formData = await request.formData();

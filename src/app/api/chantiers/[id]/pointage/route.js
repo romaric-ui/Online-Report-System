@@ -5,7 +5,9 @@ import { ouvrierRepo } from '../../../../../../lib/repositories/ouvrier.reposito
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { jourLocal } from '../../../../../../lib/dates.js';
 
 async function parseChantierId(params) {
   const resolvedParams = await params;
@@ -34,7 +36,7 @@ function calculateHeures(heureArrivee, heureDepart) {
 }
 
 function todayDate() {
-  return new Date().toISOString().slice(0, 10);
+  return jourLocal();
 }
 
 async function handleGET(request, { params }) {
@@ -42,7 +44,7 @@ async function handleGET(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [2, 3]); // chef de chantier + conducteur de travaux
+  requireRole(session, DROITS.pointer);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -58,7 +60,7 @@ async function handlePOST(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [2, 3]); // chef de chantier + conducteur de travaux
+  requireRole(session, DROITS.pointer);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 

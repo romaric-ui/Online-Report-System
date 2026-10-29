@@ -5,6 +5,7 @@ import { chantierRepo } from '../../../../../../../lib/repositories/chantier.rep
 import { successResponse, createdResponse, errorResponse } from '../../../../../../../lib/api-response.js';
 import { requireTenant } from '../../../../../../../lib/tenant.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../lib/errors/index.js';
+import { jourLocal } from '../../../../../../../lib/dates.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -46,10 +47,10 @@ async function handleGET(request, { params }) {
     stockSecuriteRepo.findAlertesStock(chantierId),
   ]);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = jourLocal();
   const ruptures          = alertes.filter(a => a.quantite <= a.quantite_min).length;
-  const verificationsDs   = alertes.filter(a => a.date_prochaine_verification && a.date_prochaine_verification <= today).length;
-  const perimes           = alertes.filter(a => a.date_peremption && a.date_peremption <= today).length;
+  const verificationsDs   = alertes.filter(a => a.date_prochaine_verification && jourLocal(a.date_prochaine_verification) <= today).length;
+  const perimes           = alertes.filter(a => a.date_peremption && jourLocal(a.date_peremption) <= today).length;
 
   return successResponse({ stock, alertes: { ruptures, verificationsDs, perimes, detail: alertes } });
 }
@@ -88,7 +89,7 @@ async function handlePOST(request, { params }) {
     etat:                        etat || 'bon',
     date_peremption:             date_peremption || null,
     frequence_verification_jours: freq,
-    date_prochaine_verification: prochaine.toISOString().slice(0, 10),
+    date_prochaine_verification: jourLocal(prochaine),
     notes:                       notes || null,
     responsable:                 parseInt(session.user.id, 10),
   });

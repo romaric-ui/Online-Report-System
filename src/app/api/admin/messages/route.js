@@ -49,7 +49,6 @@ async function handlePOST(request) {
     sujet,
     contenu,
     statut: 'non_lu',
-    date_creation: new Date().toISOString().slice(0, 19).replace('T', ' ')
   });
 
   const userRows = await messageRepo.raw(

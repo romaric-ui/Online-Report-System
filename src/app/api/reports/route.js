@@ -3,6 +3,7 @@ import { authOptions } from '../auth/[...nextauth]/options';
 import { reportRepo } from '../../../../lib/repositories/report.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../lib/api-response.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../lib/errors/index.js';
+import { jourLocal } from '../../../../lib/dates.js';
 
 const LIMITE_GRATUIT = 1; // 1 rapport gratuit pour le plan particulier gratuit
 
@@ -104,7 +105,7 @@ async function handlePOST(request) {
     numero_rapport,
     nom_chantier,
     adresse_chantier: adresse_chantier || null,
-    date_visite: date_visite || new Date().toISOString().split('T')[0],
+    date_visite: date_visite || jourLocal(),
     phase: phase || 'Réservé',
     equipe_presente: equipe_presente ? JSON.stringify(equipe_presente) : null,
     materiel_utilise: materiel_utilise ? JSON.stringify(materiel_utilise) : null,

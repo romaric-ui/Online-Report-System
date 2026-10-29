@@ -5,7 +5,7 @@ import {
   FolderOpen, Upload, FileText, Image as ImageIcon, FileSpreadsheet, File, Download, Trash2, X,
 } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, useDroits } from '../../../components/app/AppKit';
 
 const CATEGORIES = [
   { value: 'plan',         label: 'Plan' },
@@ -46,6 +46,7 @@ const chip = (actif) => `h-10 px-4 rounded-full border text-[15px] font-medium t
 
 export default function DocumentsPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  const gerer = useDroits()('gererChantier');
 
   const [documents, setDocuments]    = useState([]);
   const [comptes, setComptes]        = useState([]);
@@ -147,7 +148,7 @@ export default function DocumentsPage({ params: paramsPromise }) {
       <EnTetePage
         titre="Documents"
         description={`${totalDocs} document${totalDocs > 1 ? 's' : ''}, classés par catégorie`}
-        actions={<button type="button" onClick={ouvrirUpload} className="btn btn-primary"><Upload className="w-4 h-4" aria-hidden="true" /> Ajouter un document</button>}
+        actions={gerer && <button type="button" onClick={ouvrirUpload} className="btn btn-primary"><Upload className="w-4 h-4" aria-hidden="true" /> Ajouter un document</button>}
       />
 
       {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
@@ -175,7 +176,7 @@ export default function DocumentsPage({ params: paramsPromise }) {
       ) : documents.length === 0 ? (
         <EtatVide icone={FolderOpen} titre={filtreCategorie ? 'Aucun document dans cette catégorie' : 'Aucun document'}
           texte="Plans, contrats, devis, PV : gardez tout au même endroit."
-          action={<button type="button" onClick={ouvrirUpload} className="btn btn-primary"><Upload className="w-4 h-4" aria-hidden="true" /> Ajouter un document</button>} />
+          action={gerer && <button type="button" onClick={ouvrirUpload} className="btn btn-primary"><Upload className="w-4 h-4" aria-hidden="true" /> Ajouter un document</button>} />
       ) : (
         <ul className="rounded-xl border border-app-border bg-app-surface divide-y divide-app-border">
           {documents.map(doc => (
@@ -196,17 +197,19 @@ export default function DocumentsPage({ params: paramsPromise }) {
                   className="w-10 h-10 flex items-center justify-center rounded-lg text-app-faint hover:bg-app-subtle hover:text-app-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent">
                   <Download className="w-4 h-4" />
                 </a>
-                <button type="button" onClick={() => setConfirmDelete(doc)} aria-label={`Supprimer ${doc.nom_original}`}
-                  className="w-10 h-10 flex items-center justify-center rounded-lg text-app-faint hover:bg-app-danger-soft hover:text-app-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent">
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                {gerer && (
+                  <button type="button" onClick={() => setConfirmDelete(doc)} aria-label={`Supprimer ${doc.nom_original}`}
+                    className="w-10 h-10 flex items-center justify-center rounded-lg text-app-faint hover:bg-app-danger-soft hover:text-app-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
               </div>
             </li>
           ))}
         </ul>
       )}
 
-      <Modal isOpen={showUpload} onClose={() => setShowUpload(false)} title="Ajouter un document">
+      <Modal isOpen={gerer && showUpload} onClose={() => setShowUpload(false)} title="Ajouter un document">
         <form onSubmit={handleUpload} className="space-y-4">
           <Alerte>{uploadError}</Alerte>
           <input

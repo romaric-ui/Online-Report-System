@@ -4,7 +4,7 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Modal from '../Modal';
-import { useFenetreSaisie } from '../app/AppKit';
+import { useDroits, useFenetreSaisie } from '../app/AppKit';
 import FormulaireChantier from './FormulaireChantier';
 
 const EVENEMENT = 'projectra:nouveau-chantier';
@@ -17,6 +17,7 @@ export default function NouveauChantier() {
   const router = useRouter();
   const fenetre = useFenetreSaisie('Abandonner la création du chantier ?');
   const { ouvrir } = fenetre;
+  const peut = useDroits();
 
   useEffect(() => {
     window.addEventListener(EVENEMENT, ouvrir);
@@ -24,7 +25,7 @@ export default function NouveauChantier() {
   }, [ouvrir]);
 
   return (
-    <Modal isOpen={fenetre.ouvert} onClose={fenetre.fermer} title="Nouveau chantier" size="xl">
+    <Modal isOpen={fenetre.ouvert && peut('gererChantier')} onClose={fenetre.fermer} title="Nouveau chantier" size="xl">
       <FormulaireChantier
         onModifie={fenetre.onModifie}
         onCancel={fenetre.fermer}

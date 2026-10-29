@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { Plus, BookOpen, Sun, Cloud, CloudRain, CloudLightning, Wind, User } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, useDroits, dateSaisie } from '../../../components/app/AppKit';
 
 const METEO_OPTIONS = [
   { value: 'ensoleille', label: 'Ensoleillé', Icone: Sun },
@@ -37,6 +37,7 @@ function Bloc({ titre, texte }) {
 
 export default function ChantierJournalPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  const gerer = useDroits()('gererChantier');
   const [journals, setJournals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -92,7 +93,7 @@ export default function ChantierJournalPage({ params: paramsPromise }) {
       <EnTetePage
         titre="Journal de chantier"
         description="Une entrée par jour : météo, travaux réalisés, problèmes et décisions."
-        actions={<button type="button" onClick={ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle entrée</button>}
+        actions={gerer && <button type="button" onClick={ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle entrée</button>}
       />
 
       {loadError && <div className="mb-5"><Alerte>{loadError}</Alerte></div>}
@@ -101,7 +102,7 @@ export default function ChantierJournalPage({ params: paramsPromise }) {
         <Chargement texte="Chargement du journal…" />
       ) : journals.length === 0 ? (
         <EtatVide icone={BookOpen} titre="Le journal est vide" texte="Ajoutez la première entrée pour garder la trace de la journée."
-          action={<button type="button" onClick={ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle entrée</button>} />
+          action={gerer && <button type="button" onClick={ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle entrée</button>} />
       ) : (
         <ol className="space-y-4">
           {journals.map((journal) => {
@@ -137,7 +138,7 @@ export default function ChantierJournalPage({ params: paramsPromise }) {
         </ol>
       )}
 
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Nouvelle entrée du journal" size="lg">
+      <Modal isOpen={gerer && showModal} onClose={() => setShowModal(false)} title="Nouvelle entrée du journal" size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
           <Alerte>{error}</Alerte>
           <div className="grid gap-4 sm:grid-cols-2">

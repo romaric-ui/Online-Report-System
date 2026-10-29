@@ -61,7 +61,7 @@ async function handlePOST(request) {
   }
 
   // Enregistré seulement après l'envoi : un échec laisse le message à traiter
-  await messageRepo.reply(message.id_message, texte);
+  await messageRepo.reply(message.id_message, texte, parseInt(session.user.id, 10));
 
   if (message.id_utilisateur) {
     await createNotification({

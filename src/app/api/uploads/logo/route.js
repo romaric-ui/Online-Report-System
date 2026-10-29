@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../lib/droits.js';
 import { connectDB } from '../../../../../lib/database.js';
 import { AuthenticationError, ValidationError } from '../../../../../lib/errors/index.js';
 import { writeFile, mkdir } from 'fs/promises';
@@ -17,7 +18,7 @@ async function handlePOST(request) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1]); // admin entreprise uniquement
+  requireRole(session, DROITS.gererEntreprise);
 
   const formData = await request.formData();
   const file = formData.get('logo');

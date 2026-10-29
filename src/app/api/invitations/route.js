@@ -3,6 +3,7 @@ import { authOptions } from '../auth/[...nextauth]/options';
 import { invitationRepo } from '../../../../lib/repositories/invitation.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../lib/tenant.js';
+import { DROITS } from '../../../../lib/droits.js';
 import { sendInvitationEmail } from '../../../../lib/email-service.js';
 import { AuthenticationError, ValidationError, ConflictError } from '../../../../lib/errors/index.js';
 import { checkPlanLimit } from '../../../../lib/plan-guard.js';
@@ -22,7 +23,7 @@ async function handleGET(request) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1]); // admin entreprise uniquement
+  requireRole(session, DROITS.gererEntreprise);
   await invitationRepo.expire();
 
   const { searchParams } = new URL(request.url);
@@ -37,7 +38,7 @@ async function handlePOST(request) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1]); // admin entreprise uniquement
+  requireRole(session, DROITS.gererEntreprise);
   await checkPlanLimit(entrepriseId, 'utilisateur');
   const body = await request.json();
   const email = body.email?.trim()?.toLowerCase();

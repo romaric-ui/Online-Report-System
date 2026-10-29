@@ -3,6 +3,7 @@ import { authOptions } from '../../../auth/[...nextauth]/options';
 import { invitationRepo } from '../../../../../../lib/repositories/invitation.repository.js';
 import { successResponse, errorResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -18,7 +19,7 @@ async function handlePUT(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1]); // admin entreprise uniquement
+  requireRole(session, DROITS.gererEntreprise);
 
   const resolved = await params;
   const invId = parseInt(resolved.code, 10);

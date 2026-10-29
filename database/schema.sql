@@ -185,17 +185,18 @@ CREATE TABLE IF NOT EXISTS HistoriqueTelechargement (
 CREATE TABLE IF NOT EXISTS Message (
   id_message      INT PRIMARY KEY AUTO_INCREMENT,
   id_utilisateur  INT           DEFAULT NULL,
-  nom             VARCHAR(100)  DEFAULT NULL,
   email           VARCHAR(255)  DEFAULT NULL,
   sujet           VARCHAR(255)  DEFAULT NULL,
   contenu         TEXT          NOT NULL,
-  statut          VARCHAR(20)   DEFAULT 'non_lu',  -- 'non_lu', 'lu', 'repondu'
-  reponse         TEXT          DEFAULT NULL,
-  reponse_admin   TEXT          DEFAULT NULL,
-  date_creation   TIMESTAMP     DEFAULT CURRENT_TIMESTAMP,
-  date_reponse    TIMESTAMP     NULL DEFAULT NULL,
-  date_lecture    TIMESTAMP     NULL DEFAULT NULL,
-  FOREIGN KEY (id_utilisateur) REFERENCES Utilisateur(id_utilisateur) ON DELETE SET NULL
+  statut          ENUM('non_lu', 'lu', 'repondu') DEFAULT 'non_lu',
+  reponse         TEXT          DEFAULT NULL,          -- dernière réponse envoyée par email
+  repondu_par     INT           DEFAULT NULL,
+  created_at      TIMESTAMP     NULL DEFAULT CURRENT_TIMESTAMP,
+  date_creation   TIMESTAMP     NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_message_utilisateur (id_utilisateur),
+  KEY idx_message_repondu_par (repondu_par),
+  FOREIGN KEY (id_utilisateur) REFERENCES Utilisateur(id_utilisateur) ON DELETE SET NULL,
+  FOREIGN KEY (repondu_par) REFERENCES Utilisateur(id_utilisateur) ON DELETE SET NULL
 ) ENGINE=InnoDB;
 
 -- ----------------------------------------------------------

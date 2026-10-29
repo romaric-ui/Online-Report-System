@@ -6,7 +6,7 @@ import { Plus, Search, CheckSquare, Trash2, Edit3, Upload } from "lucide-react";
 import Modal from "../../../components/Modal";
 import StatutBadge from "../../../components/StatutBadge";
 import {
-  Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, Priorite, PRIORITES, Progression,
+  Alerte, Champ, Chargement, dateSaisie, EnTetePage, EtatVide, GrilleKpi, Kpi, Priorite, PRIORITES, Progression, useDroits,
 } from "../../../components/app/AppKit";
 import { useChantier } from "../../../components/chantier/ChantierContext";
 
@@ -27,6 +27,7 @@ const EMPTY_FORM = {
 export default function TachesPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
   const { recharger } = useChantier();
+  const gerer = useDroits()("gererChantier");
 
   const [tasks, setTasks] = useState([]);
   const [lots, setLots] = useState([]);
@@ -88,8 +89,8 @@ export default function TachesPage({ params: paramsPromise }) {
       nom: task.nom || "",
       description: task.description || "",
       lot: task.lot_nom || "",
-      date_debut: task.date_debut ? task.date_debut.split("T")[0] : "",
-      date_fin_prevue: task.date_fin_prevue ? task.date_fin_prevue.split("T")[0] : "",
+      date_debut: dateSaisie(task.date_debut),
+      date_fin_prevue: dateSaisie(task.date_fin_prevue),
       duree_jours: task.duree_jours || 1,
       priorite: task.priorite || "normale",
       statut: task.statut || "a_faire",
@@ -152,7 +153,7 @@ export default function TachesPage({ params: paramsPromise }) {
       <EnTetePage
         titre="Tâches"
         description={`${stats.total} tâche${stats.total > 1 ? "s" : ""} au total`}
-        actions={<>
+        actions={gerer && <>
           <Link href="/import-taches" className="btn btn-soft"><Upload className="w-4 h-4" aria-hidden="true" /> Importer</Link>
           <button type="button" onClick={openCreate} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle tâche</button>
         </>}
@@ -192,7 +193,7 @@ export default function TachesPage({ params: paramsPromise }) {
         <EtatVide
           icone={CheckSquare}
           titre={tasks.length === 0 ? "Aucune tâche pour ce chantier" : "Aucune tâche ne correspond aux filtres"}
-          action={tasks.length === 0 && (
+          action={gerer && tasks.length === 0 && (
             <button type="button" onClick={openCreate} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Créer une première tâche</button>
           )}
         />
@@ -217,7 +218,7 @@ export default function TachesPage({ params: paramsPromise }) {
                   <Progression valeur={task.pourcentage} label={`Avancement de ${task.nom}`} className="mt-3 max-w-md" />
                 </div>
 
-                <div className="flex gap-1 shrink-0">
+                {gerer && <div className="flex gap-1 shrink-0">
                   <button type="button" onClick={() => openEdit(task)} aria-label={`Modifier ${task.nom}`}
                     className="w-10 h-10 flex items-center justify-center rounded-lg text-app-faint hover:bg-app-subtle hover:text-app-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent">
                     <Edit3 className="w-4 h-4" />
@@ -226,7 +227,7 @@ export default function TachesPage({ params: paramsPromise }) {
                     className="w-10 h-10 flex items-center justify-center rounded-lg text-app-faint hover:bg-app-danger-soft hover:text-app-danger focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent">
                     <Trash2 className="w-4 h-4" />
                   </button>
-                </div>
+                </div>}
               </div>
             </li>
           ))}

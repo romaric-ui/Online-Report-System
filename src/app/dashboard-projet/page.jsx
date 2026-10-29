@@ -12,6 +12,7 @@ import {
 import AppLayout from '../components/AppLayout';
 import { ouvrirNouveauChantier } from '../components/chantier/NouveauChantier';
 import StatutBadge from '../components/StatutBadge';
+import { useDroits } from '../components/app/AppKit';
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 
@@ -110,6 +111,7 @@ function Panneau({ titre, compteur, action, children, className = '' }) {
 export default function DashboardProjetPage() {
   const router = useRouter();
   const { data: session, status } = useSession();
+  const peut = useDroits();
   const [data, setData]       = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState('');
@@ -205,15 +207,21 @@ export default function DashboardProjetPage() {
             )}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-2">
-            <button onClick={ouvrirNouveauChantier} className={`btn btn-primary text-base px-4 ${focusRing}`}>
-              <PlusCircle aria-hidden="true" className="w-5 h-5" /> Nouveau chantier
-            </button>
-            <button onClick={() => router.push('/equipes?ajout=1')} className={actionSecondaire}>
-              <UserPlus aria-hidden="true" className="w-5 h-5" /> Ajouter un ouvrier
-            </button>
-            <button onClick={() => router.push('/materiel?ajout=1')} className={actionSecondaire}>
-              <Wrench aria-hidden="true" className="w-5 h-5" /> Ajouter du matériel
-            </button>
+            {peut('gererChantier') && (
+              <button onClick={ouvrirNouveauChantier} className={`btn btn-primary text-base px-4 ${focusRing}`}>
+                <PlusCircle aria-hidden="true" className="w-5 h-5" /> Nouveau chantier
+              </button>
+            )}
+            {peut('gererEntreprise') && (
+              <>
+                <button onClick={() => router.push('/equipes?ajout=1')} className={actionSecondaire}>
+                  <UserPlus aria-hidden="true" className="w-5 h-5" /> Ajouter un ouvrier
+                </button>
+                <button onClick={() => router.push('/materiel?ajout=1')} className={actionSecondaire}>
+                  <Wrench aria-hidden="true" className="w-5 h-5" /> Ajouter du matériel
+                </button>
+              </>
+            )}
             <button onClick={() => router.push('/dashboard-projet/rapport-hebdo')} className={actionSecondaire}>
               <FileBarChart aria-hidden="true" className="w-5 h-5" /> Rapport hebdo
             </button>
@@ -290,9 +298,11 @@ export default function DashboardProjetPage() {
           {chantiers.length === 0 ? (
             <div className="px-6 py-12 text-center">
               <p className="text-lg text-app-muted">Aucun chantier pour l&apos;instant.</p>
-              <button onClick={ouvrirNouveauChantier} className={`btn btn-primary mt-4 ${focusRing}`}>
-                <PlusCircle aria-hidden="true" className="w-5 h-5" /> Créer le premier chantier
-              </button>
+              {peut('gererChantier') && (
+                <button onClick={ouvrirNouveauChantier} className={`btn btn-primary mt-4 ${focusRing}`}>
+                  <PlusCircle aria-hidden="true" className="w-5 h-5" /> Créer le premier chantier
+                </button>
+              )}
             </div>
           ) : (
             <div className="p-5 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">

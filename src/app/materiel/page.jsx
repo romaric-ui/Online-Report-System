@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Search, Plus, Wrench, MapPin, CalendarClock } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import Modal from '../components/Modal';
-import { Alerte, Chargement, EnTetePage, EtatVide, Etiquette, Pastille, useFenetreSaisie } from '../components/app/AppKit';
+import { Alerte, Chargement, EnTetePage, EtatVide, Etiquette, Pastille, useDroits, useFenetreSaisie } from '../components/app/AppKit';
 import FormulaireMateriel, { CATEGORIE_LABELS, ETAT_LABELS, ETAT_TON } from '../components/ressources/FormulaireMateriel';
 
 const fmtDate = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -19,6 +19,9 @@ export default function MaterielPage() {
   const [selected, setSelected] = useState(null);
   const ajout = useFenetreSaisie('Abandonner l’ajout du matériel ?');
   const edition = useFenetreSaisie('Abandonner les modifications ?');
+  // Ajout et modification réservés à l'admin d'entreprise : les autres consultent la liste
+  const gerer = useDroits()('gererEntreprise');
+  const Carte = gerer ? 'button' : 'div';
 
   const fetchMateriel = useCallback(async () => {
     setLoading(true);
@@ -58,7 +61,7 @@ export default function MaterielPage() {
 
   const filtre = search || categorie || etat;
   const aReparer = materiel.filter((m) => m.etat === 'a_reparer' || m.etat === 'hors_service').length;
-  const boutonAjout = (
+  const boutonAjout = gerer && (
     <button type="button" onClick={ajout.ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Ajouter du matériel</button>
   );
 
@@ -122,10 +125,9 @@ export default function MaterielPage() {
             const maintenanceDepassee = item.date_prochaine_maintenance && new Date(item.date_prochaine_maintenance) < new Date();
             return (
               <li key={item.id_materiel}>
-                <button
-                  type="button"
-                  onClick={() => ouvrirFiche(item)}
-                  className="flex h-full w-full flex-col text-left rounded-xl bg-app-surface border border-app-border p-5 transition-colors hover:border-app-border-strong hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+                <Carte
+                  {...(gerer && { type: 'button', onClick: () => ouvrirFiche(item) })}
+                  className={`flex h-full w-full flex-col text-left rounded-xl bg-app-surface border border-app-border p-5 ${gerer ? 'transition-colors hover:border-app-border-strong hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent' : ''}`}
                 >
                   <div className="flex items-start justify-between gap-3 mb-1">
                     <p className="font-data text-[12px] uppercase tracking-[0.06em] text-app-muted truncate">
@@ -150,14 +152,14 @@ export default function MaterielPage() {
                       </li>
                     )}
                   </ul>
-                </button>
+                </Carte>
               </li>
             );
           })}
         </ul>
       )}
 
-      <Modal isOpen={ajout.ouvert} onClose={ajout.fermer} title="Ajouter du matériel" size="lg">
+      <Modal isOpen={gerer && ajout.ouvert} onClose={ajout.fermer} title="Ajouter du matériel" size="lg">
         <FormulaireMateriel
           onModifie={ajout.onModifie}
           onCancel={ajout.fermer}
@@ -165,7 +167,7 @@ export default function MaterielPage() {
         />
       </Modal>
 
-      <Modal isOpen={edition.ouvert && !!selected} onClose={edition.fermer} title={selected?.nom || ''} size="lg">
+      <Modal isOpen={gerer && edition.ouvert && !!selected} onClose={edition.fermer} title={selected?.nom || ''} size="lg">
         {selected && (
           <FormulaireMateriel
             materiel={selected}

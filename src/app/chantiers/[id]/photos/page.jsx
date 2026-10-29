@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { Camera, UploadCloud } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, useDroits } from '../../../components/app/AppKit';
 
 const PHOTO_TYPES = [
   { value: 'avant',    label: 'Avant' },
@@ -18,6 +18,7 @@ const FORM_VIDE = { type_photo: 'pendant', legende: '', fichier: null };
 
 export default function ChantierPhotosPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  const gerer = useDroits()('gererChantier');
   const [photos, setPhotos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -88,7 +89,7 @@ export default function ChantierPhotosPage({ params: paramsPromise }) {
       <EnTetePage
         titre="Photos"
         description="Avant, pendant, après : l’histoire du chantier en images."
-        actions={<button type="button" onClick={ouvrir} className="btn btn-primary"><UploadCloud className="w-4 h-4" aria-hidden="true" /> Ajouter une photo</button>}
+        actions={gerer && <button type="button" onClick={ouvrir} className="btn btn-primary"><UploadCloud className="w-4 h-4" aria-hidden="true" /> Ajouter une photo</button>}
       />
 
       <div role="group" aria-label="Filtrer par type" className="flex flex-wrap gap-2 mb-5">
@@ -113,7 +114,7 @@ export default function ChantierPhotosPage({ params: paramsPromise }) {
         <Chargement texte="Chargement des photos…" />
       ) : photos.length === 0 ? (
         <EtatVide icone={Camera} titre={typeFilter ? 'Aucune photo de ce type' : 'Aucune photo pour l’instant'}
-          action={<button type="button" onClick={ouvrir} className="btn btn-primary"><UploadCloud className="w-4 h-4" aria-hidden="true" /> Ajouter une photo</button>} />
+          action={gerer && <button type="button" onClick={ouvrir} className="btn btn-primary"><UploadCloud className="w-4 h-4" aria-hidden="true" /> Ajouter une photo</button>} />
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
           {photos.map((photo) => (
@@ -134,7 +135,7 @@ export default function ChantierPhotosPage({ params: paramsPromise }) {
         </ul>
       )}
 
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} title="Ajouter une photo">
+      <Modal isOpen={gerer && showModal} onClose={() => setShowModal(false)} title="Ajouter une photo">
         <form onSubmit={handleSubmit} className="space-y-4">
           <Alerte>{error}</Alerte>
           <Champ label="Image" htmlFor="p-fichier" aide="JPEG, PNG ou WebP, 15 Mo maximum.">

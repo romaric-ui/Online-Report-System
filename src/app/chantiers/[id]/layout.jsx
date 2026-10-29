@@ -10,6 +10,7 @@ import { ChevronRight, MapPin } from 'lucide-react';
 import AppLayout from '../../components/AppLayout';
 import StatutBadge from '../../components/StatutBadge';
 import { ChantierContext } from '../../components/chantier/ChantierContext';
+import { useDroits } from '../../components/app/AppKit';
 
 const ONGLETS = [
   { cle: '',             label: "Vue d'ensemble" },
@@ -18,9 +19,9 @@ const ONGLETS = [
   { cle: 'journal',      label: 'Journal' },
   { cle: 'photos',       label: 'Photos' },
   { cle: 'equipe',       label: 'Équipe' },
-  { cle: 'pointage',     label: 'Pointage' },
+  { cle: 'pointage',     label: 'Pointage', droit: 'pointer' },
   { cle: 'materiel',     label: 'Matériel' },
-  { cle: 'budget',       label: 'Budget' },
+  { cle: 'budget',       label: 'Budget', droit: 'suivreBudget' },
   { cle: 'securite',     label: 'Sécurité' },
   { cle: 'documents',    label: 'Documents' },
   { cle: 'chat',         label: 'Discussion' },
@@ -33,6 +34,7 @@ export default function ChantierLayout({ children }) {
   const [chantier, setChantier] = useState(null);
   const [introuvable, setIntrouvable] = useState(false);
   const actifRef = useRef(null);
+  const peut = useDroits();
 
   const recharger = useCallback(async () => {
     try {
@@ -107,7 +109,7 @@ export default function ChantierLayout({ children }) {
 
           <nav aria-label="Sections du chantier" className="mt-4 px-2 md:px-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <ul className="flex min-w-max">
-              {ONGLETS.map(({ cle, label }) => {
+              {ONGLETS.filter(({ droit }) => !droit || peut(droit)).map(({ cle, label }) => {
                 const estActif = actif === cle;
                 return (
                   <li key={cle || 'apercu'}>

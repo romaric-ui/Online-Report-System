@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Download, Building2, TrendingUp, Wallet, AlertTriangle, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import AppLayout from '../../components/AppLayout';
 import StatutBadge, { statutLabel } from '../../components/StatutBadge';
-import { Alerte, Chargement, EnTetePage, GrilleKpi, Kpi, Panneau, Progression } from '../../components/app/AppKit';
+import { Alerte, Chargement, EnTetePage, GrilleKpi, Kpi, Panneau, Progression, dateSaisie } from '../../components/app/AppKit';
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
 
@@ -147,7 +147,7 @@ async function genererPDFHebdo(data) {
   }
 
   addFooter();
-  doc.save(`resume_hebdo_${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(`resume_hebdo_${dateSaisie(new Date())}.pdf`);
 }
 
 // ─── Page ─────────────────────────────────────────────────────────────────────

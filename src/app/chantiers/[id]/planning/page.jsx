@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Clock, AlertTriangle, Calendar, Link2, BarChart3 } from 'lucide-react';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, Panneau } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, Panneau, useDroits } from '../../../components/app/AppKit';
 
 // ─── Constantes Gantt ───────────────────────────────────────────────────────
 const LEFT_WIDTH    = 220;
@@ -55,6 +55,7 @@ const DEP_VIDE = { id_predecesseur: '', id_successeur: '', type_lien: 'FS', dela
 // ─── Page ────────────────────────────────────────────────────────────────────
 export default function ChantierPlanningPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  const gerer = useDroits()('gererChantier');
 
   const [planning, setPlanning] = useState(null);
   const [loading, setLoading]   = useState(true);
@@ -342,8 +343,9 @@ export default function ChantierPlanningPage({ params: paramsPromise }) {
           )}
 
           {/* Dépendances */}
-          {taches.length >= 2 && (
+          {taches.length >= 2 && (gerer || dependances.length > 0) && (
             <Panneau titre="Dépendances" compteur={dependances.length}>
+              {gerer && <>
               <p className="text-[15px] text-app-muted mb-4">Indiquez quelle tâche doit précéder quelle autre pour calculer le chemin critique.</p>
               <form onSubmit={handleAddDep} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_14rem_8rem_auto] items-end">
                 <Champ label="Prédécesseur *" htmlFor="dep-pred">
@@ -375,9 +377,10 @@ export default function ChantierPlanningPage({ params: paramsPromise }) {
                 </button>
               </form>
               {depError && <div className="mt-4"><Alerte>{depError}</Alerte></div>}
+              </>}
 
               {dependances.length > 0 && (
-                <ul className="mt-6 rounded-lg border border-app-border divide-y divide-app-border">
+                <ul className={`${gerer ? 'mt-6 ' : ''}rounded-lg border border-app-border divide-y divide-app-border`}>
                   {dependances.map((dep, i) => {
                     const pred = taches.find((t) => t.id_tache === dep.id_predecesseur);
                     const succ = taches.find((t) => t.id_tache === dep.id_successeur);

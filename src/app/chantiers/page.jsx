@@ -6,7 +6,7 @@ import { Search, Plus, MapPin, CalendarDays, ClipboardList, User } from 'lucide-
 import AppLayout from '../components/AppLayout';
 import { ouvrirNouveauChantier } from '../components/chantier/NouveauChantier';
 import StatutBadge from '../components/StatutBadge';
-import { Alerte, Chargement, EnTetePage, EtatVide, Progression } from '../components/app/AppKit';
+import { Alerte, Chargement, EnTetePage, EtatVide, Progression, useDroits } from '../components/app/AppKit';
 
 const STATUTS_FILTRE = [
   ['', 'Tous les statuts'],
@@ -25,6 +25,7 @@ export default function ChantiersPage() {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [statut, setStatut] = useState('');
+  const peut = useDroits();
 
   const fetchChantiers = useCallback(async () => {
     setLoading(true);
@@ -65,7 +66,7 @@ export default function ChantiersPage() {
         niveau="h1"
         titre="Chantiers"
         description="Suivez l’avancement de vos chantiers et ouvrez leur fiche en un clic."
-        actions={<button type="button" onClick={ouvrirNouveauChantier} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</button>}
+        actions={peut('gererChantier') && <button type="button" onClick={ouvrirNouveauChantier} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</button>}
       />
 
       <div className="flex flex-col sm:flex-row gap-3 mb-6">
@@ -98,8 +99,9 @@ export default function ChantiersPage() {
           <EtatVide icone={Search} titre="Aucun chantier trouvé" texte="Modifiez la recherche ou le filtre de statut."
             action={<button type="button" onClick={() => { setSearch(''); setStatut(''); }} className="btn btn-soft">Effacer les filtres</button>} />
         ) : (
-          <EtatVide icone={ClipboardList} titre="Aucun chantier" texte="Créez votre premier chantier pour suivre ses tâches, son équipe et son budget."
-            action={<button type="button" onClick={ouvrirNouveauChantier} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</button>} />
+          <EtatVide icone={ClipboardList} titre="Aucun chantier"
+            texte={peut('gererChantier') ? 'Créez votre premier chantier pour suivre ses tâches, son équipe et son budget.' : 'Aucun chantier ne vous est encore accessible.'}
+            action={peut('gererChantier') && <button type="button" onClick={ouvrirNouveauChantier} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</button>} />
         )
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Search, Plus, Users, Phone, Euro, CalendarDays } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import Modal from '../components/Modal';
-import { Alerte, Chargement, EnTetePage, EtatVide, Pastille, useFenetreSaisie } from '../components/app/AppKit';
+import { Alerte, Chargement, EnTetePage, EtatVide, Pastille, useDroits, useFenetreSaisie } from '../components/app/AppKit';
 import FormulaireOuvrier, { STATUT_OUVRIER } from '../components/ressources/FormulaireOuvrier';
 
 const fmtDate = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -18,6 +18,9 @@ export default function EquipesPage() {
   const [selected, setSelected] = useState(null);
   const ajout = useFenetreSaisie('Abandonner l’ajout de l’ouvrier ?');
   const edition = useFenetreSaisie('Abandonner les modifications ?');
+  // Ajout et modification réservés à l'admin d'entreprise : les autres consultent la liste
+  const gerer = useDroits()('gererEntreprise');
+  const Carte = gerer ? 'button' : 'div';
 
   const fetchOuvriers = useCallback(async () => {
     setLoading(true);
@@ -56,7 +59,7 @@ export default function EquipesPage() {
 
   const filtre = search || statut;
   const actifs = ouvriers.filter((o) => o.statut === 'actif').length;
-  const boutonAjout = (
+  const boutonAjout = gerer && (
     <button type="button" onClick={ajout.ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Ajouter un ouvrier</button>
   );
 
@@ -111,10 +114,9 @@ export default function EquipesPage() {
             const st = STATUT_OUVRIER[o.statut];
             return (
               <li key={o.id_ouvrier}>
-                <button
-                  type="button"
-                  onClick={() => ouvrirFiche(o)}
-                  className="flex h-full w-full flex-col text-left rounded-xl bg-app-surface border border-app-border p-5 transition-colors hover:border-app-border-strong hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+                <Carte
+                  {...(gerer && { type: 'button', onClick: () => ouvrirFiche(o) })}
+                  className={`flex h-full w-full flex-col text-left rounded-xl bg-app-surface border border-app-border p-5 ${gerer ? 'transition-colors hover:border-app-border-strong hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent' : ''}`}
                 >
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="flex items-center gap-3 min-w-0">
@@ -147,14 +149,14 @@ export default function EquipesPage() {
                       </li>
                     )}
                   </ul>
-                </button>
+                </Carte>
               </li>
             );
           })}
         </ul>
       )}
 
-      <Modal isOpen={ajout.ouvert} onClose={ajout.fermer} title="Ajouter un ouvrier" size="md">
+      <Modal isOpen={gerer && ajout.ouvert} onClose={ajout.fermer} title="Ajouter un ouvrier" size="md">
         <FormulaireOuvrier
           onModifie={ajout.onModifie}
           onCancel={ajout.fermer}
@@ -162,7 +164,7 @@ export default function EquipesPage() {
         />
       </Modal>
 
-      <Modal isOpen={edition.ouvert && !!selected} onClose={edition.fermer} title={selected ? `${selected.prenom} ${selected.nom}` : ''} size="md">
+      <Modal isOpen={gerer && edition.ouvert && !!selected} onClose={edition.fermer} title={selected ? `${selected.prenom} ${selected.nom}` : ''} size="md">
         {selected && (
           <FormulaireOuvrier
             ouvrier={selected}

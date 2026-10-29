@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../auth/[...nextauth]/options';
 import { successResponse, errorResponse } from '../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../lib/tenant.js';
+import { DROITS } from '../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../lib/errors/index.js';
 import { connectDB } from '../../../../lib/database.js';
 
@@ -20,7 +21,7 @@ async function handleGET() {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1]); // admin entreprise uniquement
+  requireRole(session, DROITS.gererEntreprise);
 
   const db  = await connectDB();
   const eid = parseInt(entrepriseId, 10);
@@ -52,7 +53,7 @@ async function handlePUT(request) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1]); // admin entreprise uniquement
+  requireRole(session, DROITS.gererEntreprise);
 
   const body = await request.json();
   const targetUserId     = parseInt(body.id_utilisateur, 10);
@@ -97,7 +98,7 @@ async function handleDELETE(request) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, [1]); // admin entreprise uniquement
+  requireRole(session, DROITS.gererEntreprise);
 
   const { searchParams } = new URL(request.url);
   const targetUserId  = parseInt(searchParams.get('id_utilisateur'), 10);
