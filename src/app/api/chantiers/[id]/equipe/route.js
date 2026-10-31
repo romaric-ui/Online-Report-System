@@ -1,29 +1,11 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { ouvrierRepo } from '../../../../../../lib/repositories/ouvrier.repository.js';
-import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant } from '../../../../../../lib/tenant.js';
+import { requireTenant, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { checkFeature } from '../../../../../../lib/plan-guard.js';
 import { connectDB } from '../../../../../../lib/database.js';
-
-async function parseChantierId(params) {
-  const resolvedParams = await params;
-  const id = parseInt(resolvedParams.id, 10);
-  if (!id || Number.isNaN(id) || id <= 0) {
-    throw new ValidationError('ID chantier invalide');
-  }
-  return id;
-}
-
-async function verifyChantierEntreprise(chantierId, entrepriseId) {
-  const chantier = await chantierRepo.findById(chantierId);
-  if (parseInt(chantier.id_entreprise, 10) !== parseInt(entrepriseId, 10)) {
-    throw new AuthorizationError('Non autorisé pour ce chantier');
-  }
-  return chantier;
-}
 
 async function handleGET(request, { params }) {
   const session = await getServerSession(authOptions);

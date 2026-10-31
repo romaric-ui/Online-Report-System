@@ -1,10 +1,9 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../../../../auth/[...nextauth]/options';
 import { stockSecuriteRepo } from '../../../../../../../../../lib/repositories/stock-securite.repository.js';
-import { chantierRepo } from '../../../../../../../../../lib/repositories/chantier.repository.js';
 import { connectDB } from '../../../../../../../../../lib/database.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../../../../lib/api-response.js';
-import { requireTenant } from '../../../../../../../../../lib/tenant.js';
+import { requireTenant, verifyChantierEntreprise } from '../../../../../../../../../lib/tenant.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../../../lib/errors/index.js';
 import { jourLocal } from '../../../../../../../../../lib/dates.js';
 
@@ -25,10 +24,7 @@ async function resolveParams(params) {
 }
 
 async function verifyAccess(chantierId, stockId, entrepriseId) {
-  const chantier = await chantierRepo.findById(chantierId);
-  if (parseInt(chantier.id_entreprise, 10) !== parseInt(entrepriseId, 10)) {
-    throw new AuthorizationError('Non autorisé pour ce chantier');
-  }
+  await verifyChantierEntreprise(chantierId, entrepriseId);
   const article = await stockSecuriteRepo.findById(stockId);
   if (parseInt(article.id_chantier, 10) !== chantierId) {
     throw new AuthorizationError('Cet article n\'appartient pas à ce chantier');

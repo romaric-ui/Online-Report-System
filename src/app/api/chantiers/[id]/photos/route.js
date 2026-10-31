@@ -1,11 +1,10 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { BaseRepository } from '../../../../../../lib/repositories/base.repository.js';
-import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../lib/droits.js';
-import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { AuthenticationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { enregistrerFichier, extensionImage, nomUnique } from '../../../../../../lib/fichiers.js';
 
 const photoRepo = new BaseRepository('PhotoChantier', 'id_photo');
@@ -18,23 +17,6 @@ const apiHandler = (handler) => async (request, context) => {
     return errorResponse(error, request);
   }
 };
-
-async function parseChantierId(params) {
-  const resolvedParams = await params;
-  const chantierId = parseInt(resolvedParams.id, 10);
-  if (!chantierId || Number.isNaN(chantierId) || chantierId <= 0) {
-    throw new ValidationError('ID chantier invalide');
-  }
-  return chantierId;
-}
-
-async function verifyChantierEntreprise(chantierId, entrepriseId) {
-  const chantier = await chantierRepo.findById(chantierId);
-  if (parseInt(chantier.id_entreprise, 10) !== parseInt(entrepriseId, 10)) {
-    throw new AuthorizationError('Non autorisé pour ce chantier');
-  }
-  return chantier;
-}
 
 function parseBase64Image(base64Image) {
   const matches = base64Image.match(/^data:(image\/[^;]+);base64,(.+)$/);

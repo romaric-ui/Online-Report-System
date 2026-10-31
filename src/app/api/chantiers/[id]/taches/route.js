@@ -3,7 +3,7 @@ import { authOptions } from '../../../auth/[...nextauth]/options';
 import { tacheRepo } from '../../../../../../lib/repositories/tache.repository.js';
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { resolveLotId } from '../../../../../../lib/import-taches-service.js';
@@ -15,23 +15,6 @@ const apiHandler = (handler) => async (request, context) => {
     return errorResponse(error, request);
   }
 };
-
-async function parseChantierId(params) {
-  const resolvedParams = await params;
-  const chantierId = parseInt(resolvedParams.id, 10);
-  if (!chantierId || Number.isNaN(chantierId) || chantierId <= 0) {
-    throw new ValidationError('ID chantier invalide');
-  }
-  return chantierId;
-}
-
-async function verifyChantierEntreprise(chantierId, entrepriseId) {
-  const chantier = await chantierRepo.findById(chantierId);
-  if (parseInt(chantier.id_entreprise, 10) !== parseInt(entrepriseId, 10)) {
-    throw new AuthorizationError('Non autorisé pour ce chantier');
-  }
-  return chantier;
-}
 
 // Un lot doit être celui du chantier, une personne assignée doit être membre de l'entreprise
 async function verifierLiens(chantierId, entrepriseId, { id_lot, assignee_a }) {

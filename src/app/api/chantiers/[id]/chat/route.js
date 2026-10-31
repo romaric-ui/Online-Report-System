@@ -2,8 +2,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant } from '../../../../../../lib/tenant.js';
-import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { requireTenant, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { AuthenticationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { checkFeature } from '../../../../../../lib/plan-guard.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -13,13 +13,6 @@ const apiHandler = (handler) => async (request, context) => {
     return errorResponse(error, request);
   }
 };
-
-async function parseChantierId(params) {
-  const resolved = await params;
-  const id = parseInt(resolved.id, 10);
-  if (!id || Number.isNaN(id) || id <= 0) throw new ValidationError('ID chantier invalide');
-  return id;
-}
 
 async function getOrCreateConversation(chantierId) {
   const rows = await chantierRepo.raw(
@@ -45,10 +38,7 @@ async function handleGET(request, { params }) {
   await checkFeature(entrepriseId, 'chat');
   const chantierId   = await parseChantierId(params);
 
-  const chantier = await chantierRepo.findById(chantierId);
-  if (parseInt(chantier.id_entreprise, 10) !== parseInt(entrepriseId, 10)) {
-    throw new AuthorizationError('Non autorisé pour ce chantier');
-  }
+  await verifyChantierEntreprise(chantierId, entrepriseId);
 
   const { searchParams } = new URL(request.url);
   const page  = Math.max(1, parseInt(searchParams.get('page')  || '1',  10));
@@ -95,10 +85,7 @@ async function handlePOST(request, { params }) {
   const entrepriseId = requireTenant(session);
   const chantierId   = await parseChantierId(params);
 
-  const chantier = await chantierRepo.findById(chantierId);
-  if (parseInt(chantier.id_entreprise, 10) !== parseInt(entrepriseId, 10)) {
-    throw new AuthorizationError('Non autorisé pour ce chantier');
-  }
+  await verifyChantierEntreprise(chantierId, entrepriseId);
 
   const body = await request.json();
   const contenu = body.contenu?.trim();

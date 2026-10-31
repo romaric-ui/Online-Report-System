@@ -1,28 +1,12 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { tacheRepo } from '../../../../../../lib/repositories/tache.repository.js';
-import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { calculateCPM } from '../../../../../../lib/algorithms/cpm.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../lib/droits.js';
-import { AuthenticationError, AuthorizationError, NotFoundError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { AuthenticationError, NotFoundError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { jourDecale, jourLocal } from '../../../../../../lib/dates.js';
-
-async function parseChantierId(params) {
-  const resolvedParams = await params;
-  const id = parseInt(resolvedParams.id, 10);
-  if (!id || Number.isNaN(id) || id <= 0) throw new ValidationError('ID chantier invalide');
-  return id;
-}
-
-async function verifyChantierEntreprise(chantierId, entrepriseId) {
-  const chantier = await chantierRepo.findById(chantierId);
-  if (parseInt(chantier.id_entreprise, 10) !== parseInt(entrepriseId, 10)) {
-    throw new AuthorizationError('Non autorisé pour ce chantier');
-  }
-  return chantier;
-}
 
 async function fetchDependances(chantierId) {
   return tacheRepo.raw(
