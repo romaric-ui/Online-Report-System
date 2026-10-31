@@ -3,7 +3,9 @@ import { authOptions } from '../../../../../../auth/[...nextauth]/options';
 import { stockSecuriteRepo } from '../../../../../../../../../lib/repositories/stock-securite.repository.js';
 import { connectDB } from '../../../../../../../../../lib/database.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../../../../lib/api-response.js';
-import { requireTenant, verifyChantierEntreprise } from '../../../../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierEntreprise } from '../../../../../../../../../lib/tenant.js';
+import { valeurEnum } from '../../../../../../../../../lib/enums.js';
+import { DROITS } from '../../../../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../../../lib/errors/index.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -56,13 +58,14 @@ async function handlePOST(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, DROITS.gererChantier);
   const { chantierId, stockId } = await resolveParams(params);
   const article = await verifyAccess(chantierId, stockId, entrepriseId);
 
   const body = await request.json();
   const { type_mouvement, quantite, motif, destination } = body;
 
-  if (!type_mouvement) throw new ValidationError('type_mouvement est requis');
+  valeurEnum('type_mouvement', type_mouvement, { requis: true });
   if (!quantite || parseInt(quantite, 10) <= 0) throw new ValidationError('quantite doit être > 0');
 
   const qty = parseInt(quantite, 10);

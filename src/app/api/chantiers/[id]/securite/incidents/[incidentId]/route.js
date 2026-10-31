@@ -2,7 +2,9 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../../../auth/[...nextauth]/options';
 import { incidentRepo } from '../../../../../../../../lib/repositories/incident.repository.js';
 import { successResponse, errorResponse } from '../../../../../../../../lib/api-response.js';
-import { requireTenant, verifyChantierEntreprise } from '../../../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierEntreprise } from '../../../../../../../../lib/tenant.js';
+import { valeurEnum } from '../../../../../../../../lib/enums.js';
+import { DROITS } from '../../../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../../lib/errors/index.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -43,6 +45,7 @@ async function handlePUT(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, DROITS.gererChantier);
   const { chantierId, incidentId } = await parseParams(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -67,6 +70,7 @@ async function handlePUT(request, { params }) {
   if (Object.keys(data).length === 0) {
     throw new ValidationError('Aucune donnée à mettre à jour');
   }
+  if ('statut' in data) valeurEnum('statut_incident', data.statut, { requis: true, champ: 'statut' });
 
   await incidentRepo.update(incidentId, data);
   return successResponse({ message: 'Incident mis à jour avec succès' });

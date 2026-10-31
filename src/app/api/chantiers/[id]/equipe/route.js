@@ -2,7 +2,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { ouvrierRepo } from '../../../../../../lib/repositories/ouvrier.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { checkFeature } from '../../../../../../lib/plan-guard.js';
 import { connectDB } from '../../../../../../lib/database.js';
@@ -25,6 +26,7 @@ async function handlePOST(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -56,6 +58,7 @@ async function handleDELETE(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 

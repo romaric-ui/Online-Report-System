@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Plus, MapPin } from 'lucide-react';
 import Modal from '../../../../components/Modal';
-import { Alerte, Chargement, EnTetePage, EtatVide, useFenetreSaisie } from '../../../../components/app/AppKit';
+import { Alerte, Chargement, EnTetePage, EtatVide, useDroits, useFenetreSaisie } from '../../../../components/app/AppKit';
 import { BadgeDef, Etiquette, GRAVITE, NavHse, STATUT_INCIDENT, TYPE_INCIDENT } from '../../../../components/chantier/HseKit';
 import FormulaireIncident from '../../../../components/chantier/FormulaireIncident';
 
@@ -19,6 +19,8 @@ const fmtDateHeure = (d) => new Date(d).toLocaleString('fr-FR', { day: 'numeric'
 
 export default function IncidentsPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  // Tout membre déclare ; le suivi (statut) est réservé à l'admin et au chef de chantier
+  const traiter = useDroits()('gererChantier');
 
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -117,6 +119,7 @@ export default function IncidentsPage({ params: paramsPromise }) {
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <BadgeDef def={STATUT_INCIDENT} valeur={inc.statut} />
+                    {traiter && <>
                     <label htmlFor={`st-${inc.id_incident}`} className="sr-only">Changer le statut</label>
                     <select
                       id={`st-${inc.id_incident}`}
@@ -127,6 +130,7 @@ export default function IncidentsPage({ params: paramsPromise }) {
                     >
                       {Object.entries(STATUT_INCIDENT).map(([v, s]) => <option key={v} value={v}>{s.label}</option>)}
                     </select>
+                    </>}
                   </div>
                 </div>
               </li>

@@ -2,7 +2,9 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../../auth/[...nextauth]/options';
 import { incidentRepo } from '../../../../../../../lib/repositories/incident.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../../lib/api-response.js';
-import { requireTenant, verifyChantierEntreprise, parseChantierId } from '../../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../../lib/tenant.js';
+import { valeurEnum } from '../../../../../../../lib/enums.js';
+import { DROITS } from '../../../../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../../../../lib/errors/index.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -36,6 +38,7 @@ async function handlePOST(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, DROITS.declarerIncident);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -54,8 +57,8 @@ async function handlePOST(request, { params }) {
     jours_arret,
   } = body;
 
-  if (!type_incident) throw new ValidationError('type_incident est requis');
-  if (!gravite) throw new ValidationError('gravite est requise');
+  valeurEnum('type_incident', type_incident, { requis: true });
+  valeurEnum('gravite', gravite, { requis: true });
   if (!date_incident) throw new ValidationError('date_incident est requise');
   if (!description) throw new ValidationError('description est requise');
 

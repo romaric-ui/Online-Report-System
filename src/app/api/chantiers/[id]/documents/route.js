@@ -10,24 +10,27 @@ import { AuthenticationError, AuthorizationError, ValidationError } from '../../
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 Mo
 
-const ALLOWED_EXTENSIONS = new Set([
-  'pdf', 'doc', 'docx', 'xls', 'xlsx',
-  'jpg', 'jpeg', 'png', 'dwg',
-]);
+// Extension acceptée → types MIME cohérents avec elle (un « plan.pdf » envoyé en image/png est refusé)
+const TYPES_PAR_EXTENSION = {
+  pdf:  ['application/pdf'],
+  doc:  ['application/msword'],
+  docx: ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/zip'],
+  xls:  ['application/vnd.ms-excel'],
+  xlsx: ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip'],
+  jpg:  ['image/jpeg', 'image/jpg'],
+  jpeg: ['image/jpeg', 'image/jpg'],
+  png:  ['image/png'],
+  dwg:  ['application/acad', 'image/vnd.dwg', 'application/x-dwg', 'image/x-dwg'],
+};
+const ALLOWED_EXTENSIONS = new Set(Object.keys(TYPES_PAR_EXTENSION));
+const IMAGES = new Set(['jpg', 'jpeg', 'png']);
 
-const ALLOWED_MIME = new Set([
-  'application/pdf',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'application/acad',
-  'image/vnd.dwg',
-  'application/octet-stream', // DWG parfois détecté ainsi
-]);
+// Type envoyé par le navigateur : vide ou générique quand il ne reconnaît pas le format (DWG, Office),
+// toléré sauf pour les images, que tous les navigateurs typent.
+function typeCoherent(ext, type) {
+  if (!type || type === 'application/octet-stream') return !IMAGES.has(ext);
+  return TYPES_PAR_EXTENSION[ext].includes(type.toLowerCase());
+}
 
 const CATEGORIES_VALIDES = new Set([
   'plan', 'contrat', 'devis', 'facture', 'permis',
@@ -91,9 +94,8 @@ async function handlePOST(request, { params }) {
   if (!ALLOWED_EXTENSIONS.has(ext)) {
     throw new ValidationError(`Format non accepté. Formats valides : ${[...ALLOWED_EXTENSIONS].join(', ')}`);
   }
-  // Le navigateur peut envoyer un type vide (DWG) : on ne refuse qu'un type connu hors liste
-  if (file.type && !ALLOWED_MIME.has(file.type)) {
-    throw new ValidationError('Type de fichier non accepté');
+  if (!typeCoherent(ext, file.type)) {
+    throw new ValidationError('Le type du fichier ne correspond pas à son extension');
   }
 
   // Stockage privé (hors public/), servi par /api/fichiers après contrôle d'accès

@@ -3,6 +3,7 @@ import { authOptions } from '../../../auth/[...nextauth]/options';
 import { depenseRepo } from '../../../../../../lib/repositories/depense.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { valeurEnum } from '../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, NotFoundError, ValidationError } from '../../../../../../lib/errors/index.js';
 
@@ -45,6 +46,7 @@ async function handlePOST(request, { params }) {
   if (!libelle || !montant || !date_depense || !categorie) {
     throw new ValidationError('libelle, montant, date_depense et categorie sont requis');
   }
+  valeurEnum('categorie_depense', categorie, { champ: 'categorie' });
 
   const depense = await depenseRepo.create({
     id_chantier: chantierId,

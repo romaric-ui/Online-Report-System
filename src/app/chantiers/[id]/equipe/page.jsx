@@ -11,8 +11,10 @@ const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'nume
 
 export default function ChantierEquipePage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
-  // Créer dans le parc de l'entreprise est réservé à l'admin ; tout membre affecte
-  const creer = useDroits()('gererEntreprise');
+  // Créer dans le parc de l'entreprise est réservé à l'admin ; affecter, à l'admin et au chef de chantier
+  const peut = useDroits();
+  const creer = peut('gererEntreprise');
+  const affecter = peut('gererChantier');
 
   const [equipe, setEquipe] = useState([]);
   const [ouvriersDisponibles, setOuvriersDisponibles] = useState([]);
@@ -108,13 +110,16 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
 
   const affectesIds = new Set(equipe.map((o) => o.id_ouvrier));
   const disponibles = ouvriersDisponibles.filter((o) => !affectesIds.has(o.id_ouvrier));
+  const boutonAffecter = affecter && (
+    <button type="button" onClick={ouvrir} className="btn btn-primary"><UserPlus className="w-4 h-4" aria-hidden="true" /> Affecter un ouvrier</button>
+  );
 
   return (
     <>
       <EnTetePage
         titre="Équipe"
         description={`${equipe.length} ouvrier${equipe.length > 1 ? 's' : ''} affecté${equipe.length > 1 ? 's' : ''} à ce chantier`}
-        actions={<button type="button" onClick={ouvrir} className="btn btn-primary"><UserPlus className="w-4 h-4" aria-hidden="true" /> Affecter un ouvrier</button>}
+        actions={boutonAffecter}
       />
 
       {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
@@ -123,7 +128,7 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
         <Chargement texte="Chargement de l'équipe…" />
       ) : equipe.length === 0 ? (
         <EtatVide icone={Users} titre="Aucun ouvrier affecté" texte="Affectez des ouvriers de votre entreprise pour suivre leur pointage sur ce chantier."
-          action={<button type="button" onClick={ouvrir} className="btn btn-primary"><UserPlus className="w-4 h-4" aria-hidden="true" /> Affecter un ouvrier</button>} />
+          action={boutonAffecter} />
       ) : (
         <ul className="rounded-xl border border-app-border bg-app-surface divide-y divide-app-border">
           {equipe.map((ouvrier) => (
@@ -139,7 +144,7 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
                   </p>
                 </div>
               </div>
-              <button
+              {affecter && <button
                 type="button"
                 onClick={() => handleRetirer(ouvrier)}
                 disabled={removing[ouvrier.id_affectation]}
@@ -148,7 +153,7 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
                 <UserMinus className="w-4 h-4" aria-hidden="true" />
                 <span className="hidden sm:inline">{removing[ouvrier.id_affectation] ? 'Retrait…' : 'Retirer'}</span>
                 <span className="sr-only sm:hidden">Retirer {ouvrier.prenom} {ouvrier.nom}</span>
-              </button>
+              </button>}
             </li>
           ))}
         </ul>

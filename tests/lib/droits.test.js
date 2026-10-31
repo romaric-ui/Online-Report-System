@@ -4,7 +4,9 @@ import { DROITS, aLeDroit } from '../../lib/droits.js';
 // Rôles : 1 = admin entreprise, 2 = chef de chantier, 3 = conducteur de travaux, 4 = ouvrier
 const ATTENDU = {
   gererEntreprise: [1],
+  supprimerChantier: [1],
   gererChantier: [1, 2],
+  declarerIncident: [1, 2, 3, 4],
   suivreBudget: [1, 2, 3],
   gererBudget: [1],
   pointer: [1, 2, 3],
@@ -26,8 +28,9 @@ describe('DROITS', () => {
 });
 
 describe('aLeDroit', () => {
-  it('l’ouvrier n’a aucun droit de gestion', () => {
-    for (const droit of Object.keys(DROITS)) expect(aLeDroit(4, droit)).toBe(false);
+  it('l’ouvrier ne peut que déclarer un incident', () => {
+    const siens = Object.keys(DROITS).filter((droit) => aLeDroit(4, droit));
+    expect(siens).toEqual(['declarerIncident']);
   });
 
   it('accepte un rôle en texte (session JWT)', () => {

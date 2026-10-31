@@ -3,6 +3,7 @@ import { authOptions } from '../../../auth/[...nextauth]/options';
 import { BaseRepository } from '../../../../../../lib/repositories/base.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { valeurEnum } from '../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { enregistrerFichier, extensionImage, nomUnique } from '../../../../../../lib/fichiers.js';
@@ -114,6 +115,7 @@ async function handlePOST(request, { params }) {
 
   const body = await parsePhotoRequest(request);
   const { type_photo, legende, latitude, longitude, id_journal, base64Image } = body;
+  valeurEnum('type_photo', type_photo);
 
   // Le journal lié doit être celui de ce chantier
   if (id_journal) {

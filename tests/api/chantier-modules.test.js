@@ -1,0 +1,201 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { requete, contexte, sessionMembre, lire } from '../helpers/api.js';
+import { reinitialiser } from '../helpers/chantiers.js';
+
+const auth = vi.hoisted(() => ({ getServerSession: vi.fn() }));
+const repos = vi.hoisted(() => ({ parTable: {} }));
+vi.mock('next-auth', () => auth);
+vi.mock('../../src/app/api/auth/[...nextauth]/options.js', () => ({ authOptions: {} }));
+vi.mock('../../lib/plan-guard.js', () => ({ checkFeature: vi.fn(async () => {}) }));
+vi.mock('../../lib/repositories/chantier.repository.js', async () => {
+  const { fauxChantierRepo } = await import('../helpers/chantiers.js');
+  repos.chantierRepo = { ...fauxChantierRepo(), update: vi.fn(), delete: vi.fn(), findWithStats: vi.fn() };
+  return { chantierRepo: repos.chantierRepo };
+});
+// Les routes Lots et Photos créent leur dépôt avec new BaseRepository('Table', …)
+vi.mock('../../lib/repositories/base.repository.js', () => ({
+  BaseRepository: class {
+    constructor(table) {
+      repos.parTable[table] ??= { raw: vi.fn(), create: vi.fn(), findOneBy: vi.fn() };
+      return repos.parTable[table];
+    }
+  },
+}));
+vi.mock('../../lib/repositories/journal.repository.js', () => {
+  repos.journalRepo = { findByChantier: vi.fn(), create: vi.fn() };
+  return { journalRepo: repos.journalRepo };
+});
+vi.mock('../../lib/repositories/budget.repository.js', () => {
+  repos.budgetRepo = { getSynthese: vi.fn(), findByChantier: vi.fn(), create: vi.fn(), update: vi.fn() };
+  return { budgetRepo: repos.budgetRepo };
+});
+vi.mock('../../lib/repositories/tache.repository.js', () => {
+  repos.tacheRepo = { raw: vi.fn(), findByChantier: vi.fn(), findOneBy: vi.fn(), update: vi.fn() };
+  return { tacheRepo: repos.tacheRepo };
+});
+vi.mock('../../lib/algorithms/cpm.js', () => ({ calculateCPM: vi.fn(() => []) }));
+vi.mock('../../lib/import-taches-service.js', () => ({
+  generateImportTemplate: vi.fn(), parseImportFile: vi.fn(async () => [{ nom: 'Fouilles' }]),
+  importTaches: vi.fn(async () => ({ total: 1, created: 1, skipped: 0, errors: [] })),
+}));
+
+const chantier = await import('../../src/app/api/chantiers/[id]/route.js');
+const lots = await import('../../src/app/api/chantiers/[id]/lots/route.js');
+const journal = await import('../../src/app/api/chantiers/[id]/journal/route.js');
+const budget = await import('../../src/app/api/chantiers/[id]/budget/route.js');
+const planning = await import('../../src/app/api/chantiers/[id]/planning/route.js');
+const importTaches = await import('../../src/app/api/chantiers/[id]/taches/import/route.js');
+const service = await import('../../lib/import-taches-service.js');
+
+beforeEach(() => {
+  auth.getServerSession.mockReset();
+  reinitialiser(repos.chantierRepo);
+  repos.chantierRepo.update.mockReset();
+  repos.chantierRepo.delete.mockReset();
+  repos.journalRepo.create.mockReset().mockResolvedValue({ id_journal: 1 });
+  repos.budgetRepo.findByChantier.mockReset().mockResolvedValue(null);
+  repos.budgetRepo.create.mockReset().mockResolvedValue({ id_budget: 1 });
+  repos.budgetRepo.getSynthese.mockReset().mockResolvedValue({});
+  for (const r of Object.values(repos.parTable)) { r.create.mockReset().mockResolvedValue({ id_lot: 1 }); r.raw.mockReset().mockResolvedValue([]); }
+  // Tâches 40 et 41 sur le chantier 5 ; 50 sur le chantier 6
+  repos.tacheRepo.raw.mockReset().mockImplementation(async (sql, params) => {
+    if (sql.includes('COUNT(*)')) {
+      const [c, a, b] = params;
+      const sur5 = [40, 41];
+      return [{ n: c === 5 ? [a, b].filter((t) => sur5.includes(t)).length : 0 }];
+    }
+    return [];
+  });
+  repos.tacheRepo.findOneBy.mockReset().mockImplementation(async (_w, [id, c]) => ([40, 41].includes(id) && c === 5 ? { id_tache: id, id_chantier: 5 } : null));
+  repos.tacheRepo.findByChantier.mockReset().mockResolvedValue([]);
+  repos.tacheRepo.update.mockReset();
+  service.importTaches.mockClear();
+});
+
+const connecte = (role) => auth.getServerSession.mockResolvedValue(sessionMembre(role, 1));
+const ctx = (id = '5') => contexte({ id });
+
+describe('Chantier (/api/chantiers/[id])', () => {
+  const modifier = (corps, id) => chantier.PUT(requete('PUT', { corps }), ctx(id));
+  const supprimer = (id) => chantier.DELETE(requete('DELETE'), ctx(id));
+
+  it('suppression réservée à l’admin : 403 pour le chef de chantier', async () => {
+    connecte(2);
+    expect((await lire(await supprimer())).statut).toBe(403);
+    expect(repos.chantierRepo.delete).not.toHaveBeenCalled();
+  });
+
+  it('suppression : 200 pour l’admin, 403 pour le chantier d’une autre entreprise', async () => {
+    connecte(1);
+    expect((await lire(await supprimer('6'))).statut).toBe(403);
+    expect((await lire(await supprimer())).statut).toBe(200);
+    expect(repos.chantierRepo.delete).toHaveBeenCalledWith(5);
+  });
+
+  it('modification : 403 pour le conducteur, 200 pour le chef', async () => {
+    connecte(3);
+    expect((await lire(await modifier({ nom: 'Villa R+3' }))).statut).toBe(403);
+    connecte(2);
+    expect((await lire(await modifier({ nom: 'Villa R+3' }))).statut).toBe(200);
+  });
+
+  it('modification : 400 pour un statut hors ENUM ou vide', async () => {
+    connecte(1);
+    expect((await lire(await modifier({ statut: 'archive' }))).statut).toBe(400);
+    expect((await lire(await modifier({ statut: '' }))).statut).toBe(400);
+    expect(repos.chantierRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('modification : les champs hors liste sont ignorés', async () => {
+    connecte(1);
+    await modifier({ nom: 'Villa', id_entreprise: 2 });
+    expect(repos.chantierRepo.update).toHaveBeenCalledWith(5, { nom: 'Villa' });
+  });
+});
+
+describe('Lots et journal', () => {
+  it('création d’un lot : 403 pour le conducteur, lot rattaché au chantier de l’URL pour le chef', async () => {
+    connecte(3);
+    expect((await lire(await lots.POST(requete('POST', { corps: { nom: 'Gros œuvre' } }), ctx()))).statut).toBe(403);
+    connecte(2);
+    expect((await lire(await lots.POST(requete('POST', { corps: { nom: 'Gros œuvre', id_chantier: 6 } }), ctx()))).statut).toBe(201);
+    expect(repos.parTable.Lot.create).toHaveBeenCalledWith(expect.objectContaining({ id_chantier: 5 }));
+  });
+
+  it('journal : 403 pour l’ouvrier, 403 sur le chantier d’une autre entreprise', async () => {
+    connecte(4);
+    expect((await lire(await journal.POST(requete('POST', { corps: { resume: 'RAS' } }), ctx()))).statut).toBe(403);
+    connecte(1);
+    expect((await lire(await journal.POST(requete('POST', { corps: { resume: 'RAS' } }), ctx('6')))).statut).toBe(403);
+    expect(repos.journalRepo.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Budget', () => {
+  it('lecture : 403 pour l’ouvrier, 200 pour le conducteur', async () => {
+    connecte(4);
+    expect((await lire(await budget.GET(requete('GET'), ctx()))).statut).toBe(403);
+    connecte(3);
+    expect((await lire(await budget.GET(requete('GET'), ctx()))).statut).toBe(200);
+  });
+
+  it('budget prévisionnel réservé à l’admin', async () => {
+    connecte(2);
+    expect((await lire(await budget.POST(requete('POST', { corps: { budget_total: 45000000 } }), ctx()))).statut).toBe(403);
+    connecte(1);
+    expect((await lire(await budget.POST(requete('POST', { corps: { budget_total: 45000000 } }), ctx()))).statut).toBe(201);
+  });
+});
+
+describe('Planning', () => {
+  const lier = (corps) => planning.POST(requete('POST', { corps }), ctx());
+
+  it('dépendance : 404 si une des tâches est sur un autre chantier, rien n’est inséré', async () => {
+    connecte(1);
+    expect((await lire(await lier({ id_predecesseur: 40, id_successeur: 50 }))).statut).toBe(404);
+    expect(repos.tacheRepo.raw.mock.calls.some(([sql]) => sql.startsWith('INSERT'))).toBe(false);
+  });
+
+  it('dépendance : 201 entre deux tâches du chantier, 400 sur elle-même ou type inconnu', async () => {
+    connecte(2);
+    expect((await lire(await lier({ id_predecesseur: 40, id_successeur: 41 }))).statut).toBe(201);
+    expect((await lire(await lier({ id_predecesseur: 40, id_successeur: 40 }))).statut).toBe(400);
+    expect((await lire(await lier({ id_predecesseur: 40, id_successeur: 41, type_lien: 'XX' }))).statut).toBe(400);
+  });
+
+  it('dépendance : 403 pour le conducteur', async () => {
+    connecte(3);
+    expect((await lire(await lier({ id_predecesseur: 40, id_successeur: 41 }))).statut).toBe(403);
+  });
+
+  it('déplacement : tâche ou tâche parente d’un autre chantier refusée', async () => {
+    connecte(1);
+    const deplacer = (corps) => planning.PUT(requete('PUT', { corps }), ctx());
+    expect((await lire(await deplacer({ id_tache: 50, date_debut: '2026-11-02' }))).statut).toBe(404);
+    expect((await lire(await deplacer({ id_tache: 40, parent_id: 50 }))).statut).toBe(400);
+    expect(repos.tacheRepo.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('Import de tâches', () => {
+  const fichier = (nom) => {
+    const fd = new FormData();
+    fd.append('file', new File(['nom\nFouilles'], nom));
+    return new Request('http://localhost/x', { method: 'POST', body: fd });
+  };
+
+  it('403 pour le conducteur, 403 sur le chantier d’une autre entreprise', async () => {
+    connecte(3);
+    expect((await lire(await importTaches.POST(fichier('t.csv'), ctx()))).statut).toBe(403);
+    connecte(1);
+    expect((await lire(await importTaches.POST(fichier('t.csv'), ctx('6')))).statut).toBe(403);
+    expect(service.importTaches).not.toHaveBeenCalled();
+  });
+
+  it('200 pour le chef de chantier, importé sur le chantier de l’URL ; 400 pour un autre format', async () => {
+    connecte(2);
+    expect((await lire(await importTaches.POST(fichier('t.csv'), ctx()))).statut).toBe(200);
+    expect(service.importTaches).toHaveBeenCalledWith(5, expect.any(Array));
+    expect((await lire(await importTaches.POST(fichier('t.exe'), ctx()))).statut).toBe(400);
+  });
+});

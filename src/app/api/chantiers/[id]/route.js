@@ -3,6 +3,7 @@ import { authOptions } from '../../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../lib/tenant.js';
+import { valeurEnum } from '../../../../../lib/enums.js';
 import { DROITS } from '../../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../../lib/errors/index.js';
 
@@ -57,6 +58,7 @@ async function handlePUT(request, { params }) {
   if (Object.keys(sanitizedData).length === 0) {
     throw new ValidationError('Aucune donnée valide à mettre à jour');
   }
+  if ('statut' in sanitizedData) valeurEnum('statut_chantier', sanitizedData.statut, { requis: true, champ: 'statut' });
 
   await chantierRepo.update(chantierId, sanitizedData);
   return successResponse({ message: 'Chantier modifié avec succès' });
@@ -69,7 +71,7 @@ async function handleDELETE(request, { params }) {
   }
 
   const entrepriseId = requireTenant(session);
-  requireRole(session, DROITS.gererChantier);
+  requireRole(session, DROITS.supprimerChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
   await chantierRepo.delete(chantierId);

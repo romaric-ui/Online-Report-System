@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import { ClipboardList, Plus } from 'lucide-react';
 import Modal from '../../../../components/Modal';
-import { Alerte, Chargement, EnTetePage, EtatVide, useFenetreSaisie } from '../../../../components/app/AppKit';
+import { Alerte, Chargement, EnTetePage, EtatVide, useDroits, useFenetreSaisie } from '../../../../components/app/AppKit';
 import { BadgeDef, Etiquette, NavHse, Pastille, STATUT_CHECKLIST, TYPE_CHECKLIST, tonScore } from '../../../../components/chantier/HseKit';
 import FormulaireChecklist, { REPONSE_OPTIONS } from '../../../../components/chantier/FormulaireChecklist';
 
@@ -12,6 +12,7 @@ const REPONSES = Object.fromEntries(REPONSE_OPTIONS.map((o) => [o.value, o]));
 
 export default function ChecklistsPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  const gerer = useDroits()('gererChantier');
 
   const [checklists, setChecklists] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -52,7 +53,7 @@ export default function ChecklistsPage({ params: paramsPromise }) {
     }
   };
 
-  const boutonNouvelle = (
+  const boutonNouvelle = gerer && (
     <button type="button" onClick={fenetre.ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle checklist</button>
   );
 

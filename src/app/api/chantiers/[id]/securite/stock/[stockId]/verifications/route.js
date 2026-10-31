@@ -3,7 +3,9 @@ import { authOptions } from '../../../../../../auth/[...nextauth]/options';
 import { stockSecuriteRepo } from '../../../../../../../../../lib/repositories/stock-securite.repository.js';
 import { connectDB } from '../../../../../../../../../lib/database.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../../../../lib/api-response.js';
-import { requireTenant, verifyChantierEntreprise } from '../../../../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierEntreprise } from '../../../../../../../../../lib/tenant.js';
+import { valeurEnum } from '../../../../../../../../../lib/enums.js';
+import { DROITS } from '../../../../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../../../lib/errors/index.js';
 import { jourLocal } from '../../../../../../../../../lib/dates.js';
 
@@ -57,12 +59,13 @@ async function handlePOST(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, DROITS.gererChantier);
   const { chantierId, stockId } = await resolveParams(params);
   const article = await verifyAccess(chantierId, stockId, entrepriseId);
 
   const body = await request.json();
   const { resultat, observations, actions_correctives } = body;
-  if (!resultat) throw new ValidationError('resultat est requis');
+  valeurEnum('resultat_verification', resultat, { requis: true, champ: 'resultat' });
 
   const today = jourLocal();
   const freq  = parseInt(article.frequence_verification_jours || 90, 10);

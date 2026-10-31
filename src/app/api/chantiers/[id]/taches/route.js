@@ -4,6 +4,7 @@ import { tacheRepo } from '../../../../../../lib/repositories/tache.repository.j
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { valeurEnum } from '../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { resolveLotId } from '../../../../../../lib/import-taches-service.js';
@@ -79,6 +80,8 @@ async function handlePOST(request, { params }) {
   if (date_debut && date_fin_prevue && date_fin_prevue < date_debut) {
     throw new ValidationError('La date de fin doit être supérieure ou égale à la date de début');
   }
+  valeurEnum('statut_tache', statut, { champ: 'statut' });
+  valeurEnum('priorite', priorite);
 
   await verifierLiens(chantierId, entrepriseId, { id_lot, assignee_a });
 
@@ -143,6 +146,8 @@ async function handlePUT(request, { params }) {
     throw new ValidationError('Aucune donnée valide à mettre à jour');
   }
 
+  if ('statut' in sanitizedData) valeurEnum('statut_tache', sanitizedData.statut, { requis: true, champ: 'statut' });
+  if ('priorite' in sanitizedData) valeurEnum('priorite', sanitizedData.priorite, { requis: true });
   await verifierLiens(chantierId, entrepriseId, sanitizedData);
 
   const mergedDebut     = sanitizedData.date_debut     !== undefined ? sanitizedData.date_debut     : tache.date_debut;

@@ -6,7 +6,7 @@ import {
   ArrowDownCircle, ArrowUpCircle, ShieldCheck,
 } from 'lucide-react';
 import Modal from '../../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie } from '../../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie, useDroits } from '../../../../components/app/AppKit';
 import { Etiquette, NavHse, Pastille } from '../../../../components/chantier/HseKit';
 
 // ─── Constantes ───────────────────────────────────────────────────────────────
@@ -139,6 +139,8 @@ function BoutonIcone({ label, onClick, icone: Icone, danger = false }) {
 
 export default function StockSecuritePage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  // Consultation pour tous ; mouvements, vérifications et modifications pour l'admin et le chef de chantier
+  const gerer = useDroits()('gererChantier');
 
   const [stock, setStock]     = useState([]);
   const [alertes, setAlertes] = useState(ALERTES_VIDES);
@@ -250,7 +252,7 @@ export default function StockSecuritePage({ params: paramsPromise }) {
       <EnTetePage
         titre="Stock sécurité"
         description="EPI, extincteurs, signalisation et premiers secours présents sur le chantier."
-        actions={<button type="button" onClick={() => ouvrir('ajout', null, { ...FORM_VIDE })} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Ajouter un article</button>}
+        actions={gerer && <button type="button" onClick={() => ouvrir('ajout', null, { ...FORM_VIDE })} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Ajouter un article</button>}
       />
 
       {(alertes.ruptures > 0 || alertes.verificationsDs > 0 || alertes.perimes > 0) && (
@@ -304,7 +306,7 @@ export default function StockSecuritePage({ params: paramsPromise }) {
             action={<button type="button" onClick={() => { setFilterCat(''); setFilterEtat(''); }} className="btn btn-soft">Effacer les filtres</button>} />
         ) : (
           <EtatVide icone={Package} titre="Aucun article en stock" texte="Ajoutez les EPI et équipements de sécurité pour suivre leurs quantités, vérifications et péremptions."
-            action={<button type="button" onClick={() => ouvrir('ajout', null, { ...FORM_VIDE })} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Ajouter un article</button>} />
+            action={gerer && <button type="button" onClick={() => ouvrir('ajout', null, { ...FORM_VIDE })} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Ajouter un article</button>} />
         )
       ) : (
         <div className="rounded-xl border border-app-border bg-app-surface overflow-x-auto">
@@ -352,12 +354,16 @@ export default function StockSecuritePage({ params: paramsPromise }) {
                     </td>
                     <td className="px-3 py-2">
                       <div className="flex items-center justify-end">
+                        {gerer && <>
                         <BoutonIcone label={`Entrée de stock : ${a.nom_article}`} icone={ArrowDownCircle} onClick={() => ouvrir('entree', a, { quantite: '', motif: '' })} />
                         <BoutonIcone label={`Sortie de stock : ${a.nom_article}`} icone={ArrowUpCircle} onClick={() => ouvrir('sortie', a, { quantite: '', motif: '', destination: '' })} />
                         <BoutonIcone label={`Enregistrer une vérification : ${a.nom_article}`} icone={ShieldCheck} onClick={() => ouvrir('verif', a, { resultat: 'conforme', observations: '', actions_correctives: '' })} />
+                        </>}
                         <BoutonIcone label={`Historique : ${a.nom_article}`} icone={History} onClick={() => openHistorique(a)} />
+                        {gerer && <>
                         <BoutonIcone label={`Modifier : ${a.nom_article}`} icone={Pencil} onClick={() => ouvrirEdition(a)} />
                         <BoutonIcone label={`Supprimer : ${a.nom_article}`} icone={Trash2} danger onClick={() => ouvrir('delete', a)} />
+                        </>}
                       </div>
                     </td>
                   </tr>

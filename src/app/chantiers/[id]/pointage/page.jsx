@@ -3,7 +3,7 @@
 import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Save, Clock, Check, ChevronLeft, ChevronRight, Users } from 'lucide-react';
-import { Alerte, Chargement, dateSaisie, EnTetePage, EtatVide } from '../../../components/app/AppKit';
+import { Alerte, Chargement, dateSaisie, EnTetePage, EtatVide, useDroits } from '../../../components/app/AppKit';
 
 const STATUTS = {
   present: { label: 'Présent', point: 'bg-app-success' },
@@ -34,6 +34,7 @@ const fmtHeures = (h) => `${h.toFixed(2).replace('.', ',')} h`;
 
 export default function ChantierPointagePage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  const pointer = useDroits()('pointer');
 
   const [date, setDate] = useState(todayISO());
   const [equipe, setEquipe] = useState([]);
@@ -135,8 +136,9 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
         <div className="flex items-center gap-2">
           <button type="button" onClick={() => setDate((d) => decalerJour(d, -1))} className={btnJour} aria-label="Jour précédent"><ChevronLeft className="w-5 h-5" /></button>
           <label htmlFor="pt-date" className="sr-only">Date du pointage</label>
-          <input id="pt-date" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} className="input-neu h-11 w-auto" />
-          <button type="button" onClick={() => setDate((d) => decalerJour(d, 1))} className={btnJour} aria-label="Jour suivant"><ChevronRight className="w-5 h-5" /></button>
+          {/* Une présence se pointe le jour même ou après coup, jamais à l'avance */}
+          <input id="pt-date" type="date" value={date} max={todayISO()} onChange={(e) => e.target.value && e.target.value <= todayISO() && setDate(e.target.value)} className="input-neu h-11 w-auto" />
+          <button type="button" onClick={() => setDate((d) => decalerJour(d, 1))} disabled={date >= todayISO()} className={`${btnJour} disabled:opacity-40 disabled:pointer-events-none`} aria-label="Jour suivant"><ChevronRight className="w-5 h-5" /></button>
           {date !== todayISO() && (
             <button type="button" onClick={() => setDate(todayISO())} className="ml-1 text-[15px] font-semibold text-app-accent-text hover:underline">Aujourd’hui</button>
           )}
@@ -151,6 +153,8 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
 
       {loading ? (
         <Chargement texte="Chargement de l'équipe…" />
+      ) : !pointer ? (
+        <EtatVide icone={Clock} titre="Pointage réservé" texte="Le pointage est saisi par l’administrateur, le chef de chantier ou le conducteur de travaux." />
       ) : equipe.length === 0 ? (
         <EtatVide icone={Users} titre="Aucun ouvrier affecté" texte="Affectez d’abord des ouvriers à ce chantier pour pointer leurs heures."
           action={<Link href={`/chantiers/${id}/equipe`} className="btn btn-primary">Gérer l’équipe</Link>} />

@@ -4,7 +4,7 @@ import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, AlertTriangle, ClipboardList, Calendar, Plus, ChevronRight } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Chargement, EnTetePage, GrilleKpi, Kpi, Panneau, useFenetreSaisie } from '../../../components/app/AppKit';
+import { Alerte, Chargement, EnTetePage, GrilleKpi, Kpi, Panneau, useDroits, useFenetreSaisie } from '../../../components/app/AppKit';
 import {
   BadgeDef, Etiquette, GRAVITE, NavHse, Pastille, STATUT_CHECKLIST, STATUT_INCIDENT,
   TYPE_CHECKLIST, TYPE_INCIDENT, tonScore,
@@ -17,6 +17,8 @@ const fmtDate = (d) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric',
 
 export default function SecuriteDashboardPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  // Tout membre déclare un incident ; les checklists sont réservées à l'admin et au chef de chantier
+  const gerer = useDroits()('gererChantier');
 
   const [checklists, setChecklists]     = useState([]);
   const [incidents, setIncidents]       = useState([]);
@@ -85,7 +87,7 @@ export default function SecuriteDashboardPage({ params: paramsPromise }) {
         actions={
           <>
             <button type="button" onClick={fenetreIncident.ouvrir} className="btn btn-soft"><AlertTriangle className="w-4 h-4" aria-hidden="true" /> Déclarer un incident</button>
-            <button type="button" onClick={fenetreChecklist.ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle checklist</button>
+            {gerer && <button type="button" onClick={fenetreChecklist.ouvrir} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle checklist</button>}
           </>
         }
       />

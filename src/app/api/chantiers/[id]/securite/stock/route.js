@@ -2,7 +2,9 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../../auth/[...nextauth]/options';
 import { stockSecuriteRepo } from '../../../../../../../lib/repositories/stock-securite.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../../lib/api-response.js';
-import { requireTenant, verifyChantierEntreprise, parseChantierId } from '../../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../../lib/tenant.js';
+import { valeurEnum } from '../../../../../../../lib/enums.js';
+import { DROITS } from '../../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../lib/errors/index.js';
 import { jourLocal } from '../../../../../../../lib/dates.js';
 
@@ -44,6 +46,7 @@ async function handlePOST(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -55,7 +58,8 @@ async function handlePOST(request, { params }) {
   } = body;
 
   if (!nom_article) throw new ValidationError('nom_article est requis');
-  if (!categorie)   throw new ValidationError('categorie est requise');
+  valeurEnum('categorie_stock', categorie, { requis: true, champ: 'categorie' });
+  valeurEnum('etat_stock', etat, { champ: 'etat' });
   if (quantite === undefined || quantite === null) throw new ValidationError('quantite est requise');
 
   const freq = parseInt(frequence_verification_jours || 90, 10);
@@ -86,6 +90,7 @@ async function handlePUT(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -102,6 +107,8 @@ async function handlePUT(request, { params }) {
   for (const k of allowed) {
     if (updates[k] !== undefined) data[k] = updates[k];
   }
+  if ('categorie' in data) valeurEnum('categorie_stock', data.categorie, { requis: true, champ: 'categorie' });
+  if ('etat' in data) valeurEnum('etat_stock', data.etat, { requis: true, champ: 'etat' });
 
   await stockSecuriteRepo.update(id_stock, data);
   return successResponse({ message: 'Article mis à jour' });
@@ -112,6 +119,7 @@ async function handleDELETE(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 

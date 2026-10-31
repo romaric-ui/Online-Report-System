@@ -2,7 +2,9 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../../../auth/[...nextauth]/options';
 import { checklistRepo } from '../../../../../../../../lib/repositories/checklist.repository.js';
 import { successResponse, errorResponse } from '../../../../../../../../lib/api-response.js';
-import { requireTenant, verifyChantierEntreprise } from '../../../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierEntreprise } from '../../../../../../../../lib/tenant.js';
+import { valeurEnum } from '../../../../../../../../lib/enums.js';
+import { DROITS } from '../../../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../../lib/errors/index.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -43,6 +45,7 @@ async function handlePUT(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  requireRole(session, DROITS.gererChantier);
   const { chantierId, checklistId } = await parseParams(params);
   await verifyChantierEntreprise(chantierId, entrepriseId);
 
@@ -57,6 +60,7 @@ async function handlePUT(request, { params }) {
   if (!Array.isArray(items) || items.length === 0) {
     throw new ValidationError('items est requis');
   }
+  for (const item of items) valeurEnum('reponse_checklist', item.reponse, { champ: 'reponse' });
 
   // Mettre à jour chaque item
   await Promise.all(items.map(({ id_item, reponse, commentaire, action_corrective }) =>

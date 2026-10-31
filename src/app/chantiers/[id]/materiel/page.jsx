@@ -12,8 +12,10 @@ const FORM_VIDE = () => ({ id_materiel: '', date_sortie: aujourdhui(), date_reto
 
 export default function ChantierMaterielPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
-  // Créer dans le parc de l'entreprise est réservé à l'admin ; tout membre affecte
-  const creer = useDroits()('gererEntreprise');
+  // Créer dans le parc de l'entreprise est réservé à l'admin ; affecter, à l'admin et au chef de chantier
+  const peut = useDroits();
+  const creer = peut('gererEntreprise');
+  const affecter = peut('gererChantier');
 
   const [affectations, setAffectations] = useState([]);
   const [disponible, setDisponible] = useState([]);
@@ -106,7 +108,7 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
       <EnTetePage
         titre="Matériel sur site"
         description={`${affectations.length} équipement${affectations.length > 1 ? 's' : ''} affecté${affectations.length > 1 ? 's' : ''}`}
-        actions={<button type="button" onClick={() => { setForm(FORM_VIDE()); setFormError(''); setCreation(false); setShowModal(true); }} className="btn btn-primary"><PackagePlus className="w-4 h-4" aria-hidden="true" /> Affecter du matériel</button>}
+        actions={affecter && <button type="button" onClick={() => { setForm(FORM_VIDE()); setFormError(''); setCreation(false); setShowModal(true); }} className="btn btn-primary"><PackagePlus className="w-4 h-4" aria-hidden="true" /> Affecter du matériel</button>}
       />
 
       {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
@@ -137,11 +139,13 @@ export default function ChantierMaterielPage({ params: paramsPromise }) {
                     </p>
                   </div>
                 </div>
-                <button type="button" onClick={() => { setRetour({ date_retour: aujourdhui(), etat_retour: 'bon' }); setRetourError(''); setRetourItem(item); }} className="btn btn-soft shrink-0">
-                  <PackageMinus className="w-4 h-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">Retourner</span>
-                  <span className="sr-only sm:hidden">Retourner {item.nom}</span>
-                </button>
+                {affecter && (
+                  <button type="button" onClick={() => { setRetour({ date_retour: aujourdhui(), etat_retour: 'bon' }); setRetourError(''); setRetourItem(item); }} className="btn btn-soft shrink-0">
+                    <PackageMinus className="w-4 h-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Retourner</span>
+                    <span className="sr-only sm:hidden">Retourner {item.nom}</span>
+                  </button>
+                )}
               </li>
             );
           })}
