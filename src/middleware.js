@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 
+// Fichiers statiques de public/ (logo, images) : seuls chemins publics repérés par leur extension
+const FICHIER_STATIQUE = /\.(?:png|jpe?g|gif|webp|svg|ico|txt|xml|webmanifest|woff2?)$/i;
+
 const publicRoutes = [
   '/',
   '/bienvenue',
@@ -61,8 +64,7 @@ export async function middleware(request) {
     || pathname.startsWith('/uploads/')
     || pathname.startsWith('/demo')
     || pathname.startsWith('/upgrade')
-    || pathname.includes('.');
-    
+    || FICHIER_STATIQUE.test(pathname);
 
   if (isPublic) return response;
 
@@ -75,9 +77,10 @@ export async function middleware(request) {
     return NextResponse.redirect(new URL(isAdminPath ? '/admin-login' : '/', request.url));
   }
 
-  // Compte bloqué ou supprimé depuis la connexion → déconnexion
-  if (token.blocked) {
-    const res = NextResponse.redirect(new URL('/?error=ACCOUNT_BLOCKED', request.url));
+  // Compte bloqué ou supprimé, ou mot de passe changé depuis la connexion → déconnexion
+  if (token.blocked || token.revoked) {
+    const motif = token.blocked ? 'ACCOUNT_BLOCKED' : 'PASSWORD_CHANGED';
+    const res = NextResponse.redirect(new URL(`/?error=${motif}`, request.url));
     res.cookies.delete('next-auth.session-token');
     res.cookies.delete('__Secure-next-auth.session-token');
     return res;

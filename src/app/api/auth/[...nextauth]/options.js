@@ -1,6 +1,7 @@
 import GoogleProvider from 'next-auth/providers/google';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import bcrypt from 'bcryptjs';
+import crypto from 'crypto';
 import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { rateLimitCheck, rateLimitReset, getClientIp } from '../../../../../lib/security.js';
 import { SECURITY_CONFIG } from '../../../../../lib/security-config.js';
@@ -9,6 +10,16 @@ import { consommerJetonConnexion } from '../../../../../lib/jeton-connexion.js';
 // Le jeton relit le compte en base au plus une fois par minute :
 // un blocage, un changement de rôle ou d'entreprise s'applique sans reconnexion.
 const TOKEN_REFRESH_MS = 60 * 1000;
+
+// Comparé quand l'email est inconnu ou le compte sans mot de passe (Google) : la réponse
+// prend alors le même temps qu'un vrai essai et ne révèle pas quels emails sont inscrits
+const HASH_FACTICE = '$2b$12$XT6IkxpomKcM5S2tI4KHhOh.ZhFoBI7ubOhXsKBlvb8771Jj.SpVi';
+
+// Empreinte du mot de passe gardée dans le jeton : s'il change (profil, mot de passe oublié),
+// les sessions ouvertes avant sont révoquées à la relecture suivante du compte
+export function empreinteMotDePasse(hash) {
+  return crypto.createHash('sha256').update(String(hash || '')).digest('hex').slice(0, 16);
+}
 
 function applyDbUser(token, dbUser) {
   token.userId = dbUser.id_utilisateur;
@@ -49,11 +60,14 @@ export const authOptions = {
 
           const user = await userRepo.findByEmail(email);
 
-          if (!user) return null;
+          if (!user?.mot_de_passe) {
+            await bcrypt.compare(String(credentials.password), HASH_FACTICE);
+            return null;
+          }
 
           // Mot de passe vérifié AVANT le statut : sans le bon mot de passe,
           // on ne révèle pas qu'un compte est bloqué ou non vérifié
-          const isValid = await bcrypt.compare(credentials.password, user.mot_de_passe);
+          const isValid = await bcrypt.compare(String(credentials.password), user.mot_de_passe);
           if (!isValid) return null;
 
           await rateLimitReset(`login:${email}`);
@@ -124,6 +138,8 @@ export const authOptions = {
     async signIn({ user, account, profile }) {
       if (account?.provider === 'google') {
         try {
+          // Seule une adresse confirmée par Google peut ouvrir ou rejoindre un compte
+          if (profile?.email_verified === false) return false;
           const existingUser = await userRepo.findByEmail(user.email);
 
           if (existingUser) {
@@ -135,9 +151,14 @@ export const authOptions = {
               return false;
             }
             if (!existingUser.provider_id) {
+              // Compte jamais vérifié : son mot de passe a pu être choisi par quelqu'un qui ne
+              // possède pas cette adresse (inscription au nom d'un autre). Il est effacé quand
+              // le vrai propriétaire, prouvé par Google, prend le compte.
+              const nonVerifie = Number(existingUser.email_verifie) !== 1;
               await userRepo.raw(
-                'UPDATE Utilisateur SET provider_id = ?, provider = ?, email_verifie = 1 WHERE email = ?',
-                [user.id, 'google', user.email]
+                `UPDATE Utilisateur SET provider_id = ?, provider = ?, email_verifie = 1${nonVerifie ? ', mot_de_passe = NULL' : ''}
+                 WHERE id_utilisateur = ?`,
+                [user.id, 'google', existingUser.id_utilisateur]
               );
             }
             return true;
@@ -161,6 +182,8 @@ export const authOptions = {
           const dbUser = await userRepo.findByEmail(user.email);
           if (dbUser) {
             applyDbUser(token, dbUser);
+            token.empreinte = empreinteMotDePasse(dbUser.mot_de_passe);
+            token.revoked = false;
             await userRepo.updateLastLogin(dbUser.id_utilisateur);
           }
         } else if (
@@ -168,8 +191,15 @@ export const authOptions = {
           (trigger === 'update' || Date.now() - (token.refreshedAt || 0) > TOKEN_REFRESH_MS)
         ) {
           const dbUser = await userRepo.findOneBy('id_utilisateur = ?', [token.userId]);
-          if (dbUser) applyDbUser(token, dbUser);
-          else token.blocked = true; // compte supprimé
+          if (dbUser) {
+            const empreinte = empreinteMotDePasse(dbUser.mot_de_passe);
+            // Jeton émis avant l'empreinte : on la pose sans déconnecter
+            if (token.empreinte && token.empreinte !== empreinte) token.revoked = true;
+            else token.empreinte = empreinte;
+            applyDbUser(token, dbUser);
+          } else {
+            token.blocked = true; // compte supprimé
+          }
         }
       } catch (error) {
         // Base indisponible : on garde le jeton tel quel plutôt que de déconnecter
@@ -183,6 +213,10 @@ export const authOptions = {
       // et le middleware déconnecte au prochain chargement de page
       if (token?.blocked) {
         return { expires: session.expires, user: {}, blocked: true };
+      }
+      // Mot de passe changé depuis l'ouverture de cette session : même traitement
+      if (token?.revoked) {
+        return { expires: session.expires, user: {}, revoked: true };
       }
       if (token) {
         session.user.id = token.userId;

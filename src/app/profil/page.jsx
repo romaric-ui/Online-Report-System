@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { useSession } from 'next-auth/react';
+import { signOut, useSession } from 'next-auth/react';
 import { Check, Upload, Building2, Camera, Loader2 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import { Alerte, Champ, Chargement, EnTetePage, Panneau, useDroits } from '../components/app/AppKit';
@@ -162,8 +162,9 @@ export default function ProfilPage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || 'Erreur');
-      showToast('Mot de passe modifié');
+      // Toutes les sessions ouvertes avec l'ancien mot de passe sont révoquées, celle-ci comprise
       setPwd({ ancien: '', nouveau: '', confirmer: '' });
+      signOut({ callbackUrl: '/?error=PASSWORD_CHANGED' });
     } catch (err) {
       setPwdError(err.message || 'Erreur lors du changement de mot de passe');
     } finally {

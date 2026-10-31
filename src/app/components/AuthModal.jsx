@@ -13,6 +13,7 @@ const LOGIN_ERRORS = {
   CredentialsSignin: "Email ou mot de passe incorrect.",
   ACCOUNT_BLOCKED: "Votre compte a été bloqué. Contactez le service client.",
   RATE_LIMITED: "Trop de tentatives de connexion. Réessayez dans 15 minutes.",
+  PASSWORD_CHANGED: "Le mot de passe de ce compte a été modifié : reconnectez-vous.",
 };
 
 const VIDE = { nom: "", prenom: "", email: "", telephone: "", password: "", confirmPassword: "" };
@@ -29,8 +30,8 @@ export default function AuthModal({ isOpen, onClose, initialError = null }) {
     if (initialError === "EMAIL_NOT_VERIFIED") {
       setEmailNotVerified(true);
       setError("Votre email n'est pas encore vérifié. Saisissez-le puis demandez un nouveau code.");
-    } else if (initialError === "ACCOUNT_BLOCKED") {
-      setError(LOGIN_ERRORS.ACCOUNT_BLOCKED);
+    } else if (LOGIN_ERRORS[initialError]) {
+      setError(LOGIN_ERRORS[initialError]);
     }
   }, [initialError]);
 

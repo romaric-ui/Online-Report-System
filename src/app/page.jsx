@@ -30,8 +30,8 @@ export default function Home() {
   useEffect(() => {
     if (status !== 'authenticated') return;
     // Compte bloqué depuis la connexion : on déconnecte et on affiche le message
-    if (session?.blocked) {
-      signOut({ callbackUrl: '/?error=ACCOUNT_BLOCKED' });
+    if (session?.blocked || session?.revoked) {
+      signOut({ callbackUrl: `/?error=${session.blocked ? 'ACCOUNT_BLOCKED' : 'PASSWORD_CHANGED'}` });
       return;
     }
     if (session?.user) {
@@ -63,9 +63,9 @@ export default function Home() {
       window.history.replaceState({}, '', '/');
     }
 
-    // ✅ NEW : intercepter ACCOUNT_BLOCKED
-    if (params.get('error') === 'ACCOUNT_BLOCKED') {
-      setAuthError('ACCOUNT_BLOCKED');
+    // Déconnexion forcée : compte bloqué, ou mot de passe changé depuis la connexion
+    if (['ACCOUNT_BLOCKED', 'PASSWORD_CHANGED'].includes(params.get('error'))) {
+      setAuthError(params.get('error'));
       setShowAuthModal(true);
       window.history.replaceState({}, '', '/');
     }

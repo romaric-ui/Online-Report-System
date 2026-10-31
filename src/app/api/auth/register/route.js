@@ -122,6 +122,10 @@ export async function POST(request) {
     );
 
   } catch (error) {
+    // Deux inscriptions simultanées avec le même email : la seconde bute sur la clé unique
+    if (error?.code === 'ER_DUP_ENTRY') {
+      return Response.json({ error: 'Un compte avec cet email existe déjà' }, { status: 409 });
+    }
     console.error('Erreur inscription:', error);
     return Response.json(
       { error: 'Erreur lors de la création du compte' },
