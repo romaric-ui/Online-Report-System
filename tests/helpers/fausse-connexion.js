@@ -20,6 +20,7 @@ export function fausseConnexion(reponses = []) {
   });
   return {
     query,
+    execute: query,
     requetes,
     /** Requêtes dont le SQL contient `motif`. */
     trouver: (motif) => requetes.filter((q) => q.sql.includes(motif)),

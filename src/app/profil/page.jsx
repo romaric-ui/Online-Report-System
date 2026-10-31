@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { Check, Upload, Building2, Camera, Loader2 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
-import { Alerte, Champ, Chargement, EnTetePage, Panneau } from '../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, Panneau, useDroits } from '../components/app/AppKit';
 import { AIDE_MOT_DE_PASSE, ChampMotDePasse, erreurMotDePasse } from '../components/auth/AuthKit';
 
 export default function ProfilPage() {
@@ -34,7 +34,8 @@ export default function ProfilPage() {
   const [pwd, setPwd] = useState({ ancien: '', nouveau: '', confirmer: '' });
   const [pwdError, setPwdError] = useState('');
 
-  const isAdmin = session?.user?.roleEntreprise === 1;
+  const peut = useDroits();
+  const isAdmin = Boolean(session?.user?.entrepriseId) && peut('gererEntreprise');
 
   // Initiales calculées depuis le formulaire (mises à jour en temps réel)
   const initials = [form.prenom[0], form.nom[0]].filter(Boolean).join('').toUpperCase() || 'U';
@@ -129,7 +130,10 @@ export default function ProfilPage() {
       const res = await fetch('/api/profil', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        // Les champs de l'entreprise ne partent que pour son administrateur (l'API refuse sinon)
+        body: JSON.stringify(isAdmin
+          ? form
+          : { prenom: form.prenom, nom: form.nom, telephone: form.telephone }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || 'Erreur');

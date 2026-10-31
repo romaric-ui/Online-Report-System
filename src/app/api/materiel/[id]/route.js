@@ -4,6 +4,7 @@ import { materielRepo } from '../../../../../lib/repositories/materiel.repositor
 import { apiHandler, successResponse } from '../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../lib/droits.js';
+import { valeurEnum } from '../../../../../lib/enums.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../lib/errors/index.js';
 
 async function parseMaterielId(params) {
@@ -54,6 +55,9 @@ async function handlePUT(request, { params }) {
   });
 
   if (Object.keys(sanitizedData).length === 0) throw new ValidationError('Aucune donnée valide à mettre à jour');
+  if ('categorie' in sanitizedData) valeurEnum('categorie_materiel', sanitizedData.categorie, { requis: true, champ: 'categorie' });
+  if ('etat' in sanitizedData) valeurEnum('etat_materiel', sanitizedData.etat, { requis: true, champ: 'etat' });
+  if ('nom' in sanitizedData && !sanitizedData.nom) throw new ValidationError('Le nom est requis');
 
   await materielRepo.update(materielId, sanitizedData);
   return successResponse({ message: 'Matériel modifié avec succès' });

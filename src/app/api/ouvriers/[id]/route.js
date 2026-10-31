@@ -3,7 +3,8 @@ import { authOptions } from '../../auth/[...nextauth]/options';
 import { ouvrierRepo } from '../../../../../lib/repositories/ouvrier.repository.js';
 import { apiHandler, successResponse } from '../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
-import { DROITS } from '../../../../../lib/droits.js';
+import { DROITS, masquerTauxHoraire } from '../../../../../lib/droits.js';
+import { valeurEnum } from '../../../../../lib/enums.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../lib/errors/index.js';
 
 async function parseOuvrierId(params) {
@@ -31,7 +32,7 @@ async function handleGET(request, { params }) {
   const ouvrierId = await parseOuvrierId(params);
   const ouvrier = await verifyOuvrierEntreprise(ouvrierId, entrepriseId);
 
-  return successResponse(ouvrier);
+  return successResponse(masquerTauxHoraire(session.user.roleEntreprise, ouvrier));
 }
 
 async function handlePUT(request, { params }) {
@@ -44,7 +45,7 @@ async function handlePUT(request, { params }) {
   await verifyOuvrierEntreprise(ouvrierId, entrepriseId);
 
   const body = await request.json();
-  const updatableFields = ['nom', 'prenom', 'telephone', 'poste', 'specialite', 'taux_horaire', 'statut', 'photo_url', 'date_embauche'];
+  const updatableFields = ['nom', 'prenom', 'telephone', 'poste', 'specialite', 'taux_horaire', 'statut', 'date_embauche'];
 
   const sanitizedData = {};
   updatableFields.forEach((key) => {
@@ -56,6 +57,9 @@ async function handlePUT(request, { params }) {
   if (Object.keys(sanitizedData).length === 0) {
     throw new ValidationError('Aucune donnée valide à mettre à jour');
   }
+  if ('statut' in sanitizedData) valeurEnum('statut_ouvrier', sanitizedData.statut, { requis: true, champ: 'statut' });
+  if ('nom' in sanitizedData && !sanitizedData.nom) throw new ValidationError('Le nom est requis');
+  if ('prenom' in sanitizedData && !sanitizedData.prenom) throw new ValidationError('Le prénom est requis');
 
   await ouvrierRepo.update(ouvrierId, sanitizedData);
   return successResponse({ message: 'Ouvrier modifié avec succès' });

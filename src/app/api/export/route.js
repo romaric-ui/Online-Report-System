@@ -5,6 +5,7 @@ import { AuthenticationError, AuthorizationError, NotFoundError, ValidationError
 import { generateChantierExport, AVAILABLE_MODULES } from '../../../../lib/export-service.js';
 import { chantierRepo } from '../../../../lib/repositories/chantier.repository.js';
 import { jourLocal } from '../../../../lib/dates.js';
+import { aLeDroit, DROIT_MODULE_EXPORT } from '../../../../lib/droits.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try { return await handler(request, context); }
@@ -35,6 +36,10 @@ async function handleGET(request) {
   const modules = modulesParam.split(',').filter((m) => AVAILABLE_MODULES.includes(m));
   if (modules.length === 0) {
     throw new ValidationError(`Au moins un module parmi : ${AVAILABLE_MODULES.join(', ')}`);
+  }
+  const interdits = modules.filter((m) => DROIT_MODULE_EXPORT[m] && !aLeDroit(session.user.roleEntreprise, DROIT_MODULE_EXPORT[m]));
+  if (interdits.length) {
+    throw new AuthorizationError(`Module non autorisé pour votre rôle : ${interdits.join(', ')}`);
   }
 
   const dateDebut = searchParams.get('date_debut') || null; // YYYY-MM-DD

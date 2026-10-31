@@ -4,6 +4,7 @@ import { materielRepo } from '../../../../lib/repositories/materiel.repository.j
 import { apiHandler, successResponse, createdResponse } from '../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../lib/tenant.js';
 import { DROITS } from '../../../../lib/droits.js';
+import { valeurEnum } from '../../../../lib/enums.js';
 import { AuthenticationError, ValidationError } from '../../../../lib/errors/index.js';
 
 function parsePositiveInt(value, fallback) {
@@ -40,6 +41,8 @@ async function handlePOST(request) {
   } = body;
 
   if (!nom || !categorie) throw new ValidationError('Le nom et la catégorie sont requis');
+  valeurEnum('categorie_materiel', categorie, { champ: 'categorie' });
+  valeurEnum('etat_materiel', etat, { champ: 'etat' });
 
   const item = await materielRepo.create({
     id_entreprise: entrepriseId,

@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
+import { useDroits } from '../components/app/AppKit';
+import { DROIT_MODULE_EXPORT } from '../../../lib/droits.js';
 
 const MODULES = [
   { id: 'taches',   label: 'Tâches',             icon: '📋' },
@@ -20,7 +22,14 @@ export default function ExportPage() {
 
   const [chantiers, setChantiers] = useState([]);
   const [chantierId, setChantierId] = useState('');
-  const [selectedModules, setSelectedModules] = useState(new Set(MODULES.map((m) => m.id)));
+  // Budget, équipe (taux horaires) et pointage selon le rôle, comme l'API
+  const peut = useDroits();
+  const modules = useMemo(
+    () => MODULES.filter((m) => !DROIT_MODULE_EXPORT[m.id] || peut(DROIT_MODULE_EXPORT[m.id])),
+    [peut]
+  );
+  const [selectedModules, setSelectedModules] = useState(new Set());
+  useEffect(() => { setSelectedModules(new Set(modules.map((m) => m.id))); }, [modules]);
   const [dateDebut, setDateDebut] = useState('');
   const [dateFin, setDateFin] = useState('');
   const [loading, setLoading] = useState(false);
@@ -52,10 +61,10 @@ export default function ExportPage() {
   }
 
   function toggleAll() {
-    if (selectedModules.size === MODULES.length) {
+    if (selectedModules.size === modules.length) {
       setSelectedModules(new Set());
     } else {
-      setSelectedModules(new Set(MODULES.map((m) => m.id)));
+      setSelectedModules(new Set(modules.map((m) => m.id)));
     }
   }
 
@@ -166,12 +175,12 @@ export default function ExportPage() {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
             <label style={labelStyle}>Modules à exporter</label>
             <button onClick={toggleAll} style={linkBtnStyle}>
-              {selectedModules.size === MODULES.length ? 'Tout décocher' : 'Tout cocher'}
+              {selectedModules.size === modules.length ? 'Tout décocher' : 'Tout cocher'}
             </button>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
-            {MODULES.map((mod) => (
+            {modules.map((mod) => (
               <label
                 key={mod.id}
                 style={{

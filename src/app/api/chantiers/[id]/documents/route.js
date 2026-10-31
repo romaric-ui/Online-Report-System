@@ -6,6 +6,7 @@ import { documentRepo } from '../../../../../../lib/repositories/document.reposi
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../lib/droits.js';
+import { valeurEnum } from '../../../../../../lib/enums.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 Mo
@@ -31,11 +32,6 @@ function typeCoherent(ext, type) {
   if (!type || type === 'application/octet-stream') return !IMAGES.has(ext);
   return TYPES_PAR_EXTENSION[ext].includes(type.toLowerCase());
 }
-
-const CATEGORIES_VALIDES = new Set([
-  'plan', 'contrat', 'devis', 'facture', 'permis',
-  'pv_reception', 'rapport', 'autre',
-]);
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -83,9 +79,7 @@ async function handlePOST(request, { params }) {
   const description = formData.get('description') || null;
 
   if (!file || typeof file === 'string') throw new ValidationError('Fichier requis');
-  if (!categorie || !CATEGORIES_VALIDES.has(categorie)) {
-    throw new ValidationError('Catégorie invalide');
-  }
+  valeurEnum('categorie_document', categorie, { requis: true, champ: 'categorie' });
   if (file.size > MAX_FILE_SIZE) {
     throw new ValidationError('Fichier trop volumineux (max 10 Mo)');
   }

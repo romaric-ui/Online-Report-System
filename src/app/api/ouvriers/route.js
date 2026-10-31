@@ -3,7 +3,7 @@ import { authOptions } from '../auth/[...nextauth]/options';
 import { ouvrierRepo } from '../../../../lib/repositories/ouvrier.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../lib/tenant.js';
-import { DROITS } from '../../../../lib/droits.js';
+import { DROITS, masquerTauxHoraire } from '../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../lib/errors/index.js';
 
 function parsePositiveInt(value, fallback) {
@@ -25,7 +25,7 @@ async function handleGET(request) {
   const statut = searchParams.get('statut') || undefined;
 
   const ouvriers = await ouvrierRepo.findByEntreprise(entrepriseId, { page, limit, search, statut });
-  return successResponse(ouvriers);
+  return successResponse(masquerTauxHoraire(session.user.roleEntreprise, ouvriers));
 }
 
 async function handlePOST(request) {

@@ -2,7 +2,23 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../auth/[...nextauth]/options';
 import { connectDB } from '../../../../lib/database.js';
 import bcrypt from 'bcryptjs';
-import { validatePassword } from '../../../../lib/security.js';
+import { validatePassword, rateLimitCheck } from '../../../../lib/security.js';
+import { SECURITY_CONFIG } from '../../../../lib/security-config.js';
+import { aLeDroit } from '../../../../lib/droits.js';
+
+const echec = (error, status = 400) => Response.json({ success: false, error }, { status });
+// Texte saisi : chaîne nettoyée, null si vide ; undefined si le champ n'est pas envoyé (colonne inchangée)
+const texte = (v) => (v === undefined ? undefined : (typeof v === 'string' && v.trim()) || null);
+
+// UPDATE des seules colonnes définies (noms de colonnes fixés dans ce fichier, jamais venus du client)
+async function mettreAJour(db, table, valeurs, cle, id) {
+  const colonnes = Object.keys(valeurs).filter((c) => valeurs[c] !== undefined);
+  if (!colonnes.length) return;
+  await db.execute(
+    `UPDATE ${table} SET ${colonnes.map((c) => `${c} = ?`).join(', ')} WHERE ${cle} = ?`,
+    [...colonnes.map((c) => valeurs[c]), id]
+  );
+}
 
 export async function GET() {
   try {
@@ -55,6 +71,11 @@ export async function PUT(request) {
       if (!ancien_mot_de_passe || !nouveau_mot_de_passe) {
         return Response.json({ success: false, error: 'Champs manquants' }, { status: 400 });
       }
+      // Une session laissée ouverte ne doit pas permettre de deviner le mot de passe actuel
+      const { maxAttempts, windowMs } = SECURITY_CONFIG.rateLimits.login;
+      if (!(await rateLimitCheck(`profil-mdp:${userId}`, maxAttempts, windowMs)).allowed) {
+        return echec('Trop de tentatives. Réessayez dans quelques minutes.', 429);
+      }
       const regle = validatePassword(nouveau_mot_de_passe);
       if (!regle.isValid) {
         return Response.json({ success: false, error: regle.error }, { status: 400 });
@@ -74,7 +95,7 @@ export async function PUT(request) {
         return Response.json({ success: false, error: 'Mot de passe actuel incorrect' }, { status: 400 });
       }
 
-      const hashed = await bcrypt.hash(nouveau_mot_de_passe, 12);
+      const hashed = await bcrypt.hash(regle.value, 12);
       await db.execute(
         'UPDATE Utilisateur SET mot_de_passe = ? WHERE id_utilisateur = ?',
         [hashed, userId]
@@ -84,32 +105,29 @@ export async function PUT(request) {
     }
 
     // ── Mise à jour infos personnelles + entreprise ───────────────────────
-    const {
-      prenom, nom, telephone,
-      entreprise_nom, entreprise_adresse,
-      entreprise_email_contact, entreprise_pays, entreprise_telephone,
-    } = body;
+    // Seuls les champs envoyés changent : un champ absent ne vide pas la colonne
+    const perso = { prenom: texte(body.prenom), nom: texte(body.nom), telephone: texte(body.telephone) };
+    if (perso.prenom === null || perso.nom === null) return echec('Le nom et le prénom sont requis');
 
-    await db.execute(
-      'UPDATE Utilisateur SET prenom = ?, nom = ?, telephone = ? WHERE id_utilisateur = ?',
-      [prenom || '', nom || '', telephone || null, userId]
-    );
+    const entreprise = {
+      nom: texte(body.entreprise_nom),
+      adresse: texte(body.entreprise_adresse),
+      email_contact: texte(body.entreprise_email_contact),
+      pays: texte(body.entreprise_pays),
+      telephone: texte(body.entreprise_telephone),
+    };
+    const modifieEntreprise = Object.values(entreprise).some((v) => v !== undefined);
+    if (modifieEntreprise) {
+      // Même règle que la page Paramètres : seul l'admin de l'entreprise la modifie
+      if (!session.user.entrepriseId || !aLeDroit(session.user.roleEntreprise, 'gererEntreprise')) {
+        return echec("Seul l'administrateur peut modifier l'entreprise", 403);
+      }
+      if (entreprise.nom === null) return echec("Le nom de l'entreprise est requis");
+    }
 
-    const isAdmin = session.user.roleEntreprise === 1;
-    if (isAdmin && session.user.entrepriseId) {
-      const entrepriseId = parseInt(session.user.entrepriseId, 10);
-      await db.execute(
-        `UPDATE Entreprise SET nom = ?, adresse = ?, email_contact = ?, pays = ?, telephone = ?
-         WHERE id_entreprise = ?`,
-        [
-          entreprise_nom || '',
-          entreprise_adresse || null,
-          entreprise_email_contact || null,
-          entreprise_pays || null,
-          entreprise_telephone || null,
-          entrepriseId,
-        ]
-      );
+    await mettreAJour(db, 'Utilisateur', perso, 'id_utilisateur', userId);
+    if (modifieEntreprise) {
+      await mettreAJour(db, 'Entreprise', entreprise, 'id_entreprise', parseInt(session.user.entrepriseId, 10));
     }
 
     return Response.json({ success: true, message: 'Profil mis à jour' });

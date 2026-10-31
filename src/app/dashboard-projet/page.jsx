@@ -222,14 +222,16 @@ export default function DashboardProjetPage() {
                 </button>
               </>
             )}
-            <button onClick={() => router.push('/dashboard-projet/rapport-hebdo')} className={actionSecondaire}>
-              <FileBarChart aria-hidden="true" className="w-5 h-5" /> Rapport hebdo
-            </button>
+            {peut('suivreBudget') && (
+              <button onClick={() => router.push('/dashboard-projet/rapport-hebdo')} className={actionSecondaire}>
+                <FileBarChart aria-hidden="true" className="w-5 h-5" /> Rapport hebdo
+              </button>
+            )}
           </div>
         </div>
 
         {/* ── Section 1 — 4 KPIs (trame gap-px) ── */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-px bg-app-border border border-app-border rounded-2xl overflow-hidden mb-8">
+        <div className={`grid grid-cols-1 ${peut('suivreBudget') ? 'sm:grid-cols-2 xl:grid-cols-4' : 'sm:grid-cols-3'} gap-px bg-app-border border border-app-border rounded-2xl overflow-hidden mb-8`}>
 
           {/* KPI 1 — Chantiers actifs */}
           <div className="bg-app-surface p-6">
@@ -248,8 +250,8 @@ export default function DashboardProjetPage() {
             </div>
           </div>
 
-          {/* KPI 3 — Budget consommé */}
-          <div className="bg-app-surface p-6 flex flex-col gap-4">
+          {/* KPI 3 — Budget consommé (rôles qui suivent le budget) */}
+          {peut('suivreBudget') && <div className="bg-app-surface p-6 flex flex-col gap-4">
             <Kpi icon={Wallet} label="Budget consommé" sub={`sur ${fmtCurrency(kpis.budget_total_prevu)} prévus`}>
               <p className="text-3xl font-semibold tracking-[-0.03em] leading-tight">{fmtCurrency(kpis.budget_total_depense)}</p>
             </Kpi>
@@ -266,7 +268,7 @@ export default function DashboardProjetPage() {
                 <div className={`h-full rounded-full ${budgetBarCls}`} style={{ width: `${Math.min(budgetPct, 100)}%` }} />
               </div>
             </div>
-          </div>
+          </div>}
 
           {/* KPI 4 — Alertes */}
           <div className="bg-app-surface p-6">
@@ -345,9 +347,11 @@ export default function DashboardProjetPage() {
 
                     {/* Budget */}
                     <div className="flex items-center justify-between gap-3 text-sm">
-                      <span className={`font-medium ${depPct >= 90 ? 'text-app-danger' : 'text-app-text'}`}>
-                        {fmtCurrency(c.total_depense)} / {c.budget_prevu ? fmtCurrency(c.budget_prevu) : '—'}
-                      </span>
+                      {peut('suivreBudget') ? (
+                        <span className={`font-medium ${depPct >= 90 ? 'text-app-danger' : 'text-app-text'}`}>
+                          {fmtCurrency(c.total_depense)} / {c.budget_prevu ? fmtCurrency(c.budget_prevu) : '—'}
+                        </span>
+                      ) : <span />}
                       {c.dernier_journal_date && (
                         <span className="text-app-muted flex items-center gap-1.5">
                           <Calendar aria-hidden="true" className="w-4 h-4" />
@@ -434,8 +438,8 @@ export default function DashboardProjetPage() {
           </Panneau>
         </div>
 
-        {/* ── Section 5 — Dépenses mensuelles ── */}
-        <Panneau titre="Dépenses mensuelles" compteur="6 derniers mois">
+        {/* ── Section 5 — Dépenses mensuelles (rôles qui suivent le budget) ── */}
+        {peut('suivreBudget') && <Panneau titre="Dépenses mensuelles" compteur="6 derniers mois">
           {chartData.length === 0 ? (
             <p className="text-center text-app-muted text-base py-10">Aucune dépense enregistrée.</p>
           ) : (
@@ -456,7 +460,7 @@ export default function DashboardProjetPage() {
               ))}
             </div>
           )}
-        </Panneau>
+        </Panneau>}
 
       </div>
     </AppLayout>

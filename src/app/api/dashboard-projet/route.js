@@ -3,6 +3,7 @@ import { authOptions } from '../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../lib/repositories/chantier.repository.js';
 import { successResponse, errorResponse } from '../../../../lib/api-response.js';
 import { requireTenant } from '../../../../lib/tenant.js';
+import { aLeDroit } from '../../../../lib/droits.js';
 import { AuthenticationError } from '../../../../lib/errors/index.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -19,6 +20,8 @@ async function handleGET() {
 
   const entrepriseId = requireTenant(session);
   const eid = parseInt(entrepriseId, 10);
+  // Budget et dépenses : seulement pour les rôles qui suivent le budget (pas l'ouvrier)
+  const voitBudget = aLeDroit(session.user.roleEntreprise, 'suivreBudget');
 
   // ── 1. KPIs ──────────────────────────────────────────────────────────────
 
@@ -123,8 +126,8 @@ async function handleGET() {
     chantiers_en_cours:      parseInt(kc.en_cours, 10) || 0,
     chantiers_termines:      parseInt(kc.termines, 10) || 0,
     chantiers_en_retard:     parseInt(kc.en_retard,10) || 0,
-    budget_total_prevu:      parseFloat(kb.budget_prevu)  || 0,
-    budget_total_depense:    parseFloat(kb.budget_depense) || 0,
+    budget_total_prevu:      voitBudget ? parseFloat(kb.budget_prevu)  || 0 : null,
+    budget_total_depense:    voitBudget ? parseFloat(kb.budget_depense) || 0 : null,
     ouvriers_actifs:         parseInt(ko.total,   10) || 0,
     ouvriers_pointes_aujourdhui: ouvriersPointes,
     ouvriers_affectes:       ouvriersAffectes,
@@ -267,7 +270,7 @@ async function handleGET() {
     id:      `retard-${r.id_chantier}`,
   }));
 
-  alertesBudget.forEach(r => alertes.push({
+  if (voitBudget) alertesBudget.forEach(r => alertes.push({
     type:    'budget',
     urgence: r.pct >= 100 ? 'rouge' : 'orange',
     message: `"${r.nom}" : budget consommé à ${r.pct}%`,
@@ -300,7 +303,7 @@ async function handleGET() {
   }));
 
   const nbDepAttente = parseInt(alertesDepenses[0]?.nb, 10) || 0;
-  if (nbDepAttente > 0) {
+  if (voitBudget && nbDepAttente > 0) {
     alertes.push({
       type:    'depense',
       urgence: 'bleu',
@@ -375,10 +378,15 @@ async function handleGET() {
   return successResponse({
     entreprise_nom: entrepriseRow[0]?.nom || null,
     kpis,
-    chantiers,
+    chantiers: voitBudget ? chantiers : chantiers.map((c) => {
+      const sansBudget = { ...c };
+      delete sansBudget.budget_prevu;
+      delete sansBudget.total_depense;
+      return sansBudget;
+    }),
     alertes,
     activite_recente,
-    budget_par_mois,
+    budget_par_mois: voitBudget ? budget_par_mois : [],
   });
 }
 

@@ -1,6 +1,6 @@
 import { invitationRepo } from '../../../../../lib/repositories/invitation.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
-import { ValidationError, NotFoundError, AuthenticationError } from '../../../../../lib/errors/index.js';
+import { ValidationError, NotFoundError, AuthenticationError, ConflictError } from '../../../../../lib/errors/index.js';
 import { connectDB } from '../../../../../lib/database.js';
 import { validatePassword } from '../../../../../lib/security.js';
 import { getServerSession } from 'next-auth';
@@ -58,6 +58,8 @@ async function handlePOST(request, { params }) {
 
   const body = await request.json();
   const db   = await connectDB();
+  // Écriture du compte, faite dans la même transaction que la consommation de l'invitation
+  let enregistrer;
 
   if (body.compte_existant) {
     // ── Cas 1 : utilisateur connecté. Le compte vient de la session, jamais du client ──
@@ -65,15 +67,23 @@ async function handlePOST(request, { params }) {
     if (!session?.user?.id) throw new AuthenticationError("Connectez-vous pour accepter l'invitation");
     const userId = parseInt(session.user.id, 10);
     const [userRows] = await db.query(
-      'SELECT id_utilisateur, email FROM Utilisateur WHERE id_utilisateur = ? LIMIT 1',
+      'SELECT id_utilisateur, email, id_entreprise FROM Utilisateur WHERE id_utilisateur = ? LIMIT 1',
       [userId]
     );
     if (!userRows.length) throw new NotFoundError('Utilisateur introuvable');
     if (userRows[0].email.toLowerCase() !== invitation.email.toLowerCase()) {
       throw new ValidationError('Cet email ne correspond pas à l\'invitation');
     }
-    await db.query(
-      'UPDATE Utilisateur SET id_entreprise = ?, id_role_entreprise = ? WHERE id_utilisateur = ?',
+    // Rejoindre une entreprise ferait quitter la sienne sans prévenir (et la laisserait parfois sans admin)
+    if (userRows[0].id_entreprise) {
+      throw new ConflictError(
+        parseInt(userRows[0].id_entreprise, 10) === parseInt(invitation.id_entreprise, 10)
+          ? 'Vous êtes déjà membre de cette entreprise'
+          : 'Ce compte appartient déjà à une entreprise : demandez à son administrateur de vous en retirer'
+      );
+    }
+    enregistrer = (conn) => conn.query(
+      'UPDATE Utilisateur SET id_entreprise = ?, id_role_entreprise = ? WHERE id_utilisateur = ? AND id_entreprise IS NULL',
       [invitation.id_entreprise, invitation.role_attribue, userId]
     );
   } else {
@@ -101,15 +111,24 @@ async function handlePOST(request, { params }) {
 
     // Le lien d'invitation est arrivé à cette adresse : l'email est considéré comme vérifié
     const hash = await bcrypt.hash(passwordValidation.value, 12);
-    await db.query(
+    enregistrer = (conn) => conn.query(
       `INSERT INTO Utilisateur (nom, prenom, email, mot_de_passe, id_entreprise, id_role_entreprise, id_role, email_verifie)
        VALUES (?, ?, ?, ?, ?, ?, 2, 1)`,
       [nom.trim(), prenom.trim(), email, hash, invitation.id_entreprise, invitation.role_attribue]
     );
   }
 
-  // Marquer l'invitation comme acceptée
-  await invitationRepo.update(invitation.id_invitation, { statut: 'acceptee' });
+  // Une invitation ne sert qu'une fois : deux envois simultanés ne peuvent pas la consommer tous les deux
+  await invitationRepo.transaction(async (conn) => {
+    const [consommee] = await conn.query(
+      `UPDATE InvitationEntreprise SET statut = 'acceptee'
+       WHERE id_invitation = ? AND statut = 'en_attente' AND date_expiration > NOW()`,
+      [invitation.id_invitation]
+    );
+    if (consommee.affectedRows !== 1) throw new ConflictError("Cette invitation n'est plus valable");
+    const [ecrit] = await enregistrer(conn);
+    if (ecrit.affectedRows !== 1) throw new ConflictError('Ce compte a changé entre-temps : réessayez');
+  });
 
   return successResponse({ message: 'Invitation acceptée avec succès' });
 }

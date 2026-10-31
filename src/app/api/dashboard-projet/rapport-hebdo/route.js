@@ -2,7 +2,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
-import { requireTenant } from '../../../../../lib/tenant.js';
+import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
+import { DROITS } from '../../../../../lib/droits.js';
 import { AuthenticationError } from '../../../../../lib/errors/index.js';
 import { jourLocal } from '../../../../../lib/dates.js';
 
@@ -19,6 +20,8 @@ async function handleGET() {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
+  // Rapport de gestion (budget, dépenses) : pas pour l'ouvrier
+  requireRole(session, DROITS.suivreBudget);
   const eid = parseInt(entrepriseId, 10);
 
   // Calcul lundi–dimanche de la semaine en cours

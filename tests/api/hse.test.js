@@ -54,7 +54,7 @@ beforeEach(() => {
 
 const connecte = (role, entreprise = 1) => auth.getServerSession.mockResolvedValue(sessionMembre(role, entreprise));
 const ctx = (extra = {}, id = '5') => contexte({ id, ...extra });
-const INCIDENT = { type_incident: 'presqu_accident', gravite: 'Moyen', date_incident: '2026-10-30T09:00', description: 'Chute d’outil depuis l’échafaudage' };
+const INCIDENT = { type_incident: 'presqu_accident', gravite: 'moyen', date_incident: '2026-10-30T09:00', description: 'Chute d’outil depuis l’échafaudage' };
 
 describe('Incidents', () => {
   const declarer = (corps, id) => incidents.POST(requete('POST', { corps }), ctx({}, id));
@@ -68,7 +68,7 @@ describe('Incidents', () => {
 
   it('400 pour une gravité ou un type hors ENUM', async () => {
     connecte(1);
-    expect((await lire(await declarer({ ...INCIDENT, gravite: 'grave' }))).statut).toBe(400);
+    expect((await lire(await declarer({ ...INCIDENT, gravite: 'Grave' }))).statut).toBe(400);
     expect((await lire(await declarer({ ...INCIDENT, type_incident: 'incendie' }))).statut).toBe(400);
     expect(repos.incidentRepo.create).not.toHaveBeenCalled();
   });
