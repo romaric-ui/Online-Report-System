@@ -9,6 +9,12 @@ Application Next.js 15 (App Router) + Tailwind 3 de gestion de chantier BTP, uti
 - **Git** : un seul commit par lot de travail, message en français, **sans ligne `Co-Authored-By` ni aucune mention de Claude**. Ne pas pousser sans demande explicite.
 - **Échanges** : répondre directement aux questions ; limiter les commandes à valider quand l'information est déjà connue.
 
+## Tests
+
+- Vitest : `npm test` (une passe), `npm run test:watch` (relance à chaque modification). Configuration dans `vitest.config.mjs` (fuseau fixé à `Africa/Porto-Novo`, UTC+1, pour les dates).
+- Fichiers dans `tests/`, en miroir du code (`tests/lib/droits.test.js` pour `lib/droits.js`). Pas de vraie base : la connexion et la session sont simulées (`vi.mock`).
+- Une faille ou un bug corrigé s'accompagne d'un test qui l'aurait détecté.
+
 ## Fichiers envoyés
 
 - **Fichiers de chantier** (photos, documents) : jamais dans `public/`. Ils passent par `lib/fichiers.js` (`enregistrerFichier`, `supprimerFichier`), rangés dans `storage/uploads/` (ou `UPLOADS_DIR`), et sont servis par `/api/fichiers/[...chemin]`, qui exige une session et l'appartenance à l'entreprise du chantier. Les adresses en base gardent la forme `/uploads/chantiers/...`, redirigées vers cette route par `next.config.ts`.
@@ -102,4 +108,4 @@ Les couleurs de marque sont en hex dans la config Tailwind (et non en `var()`) p
 ### Reste à faire (technique)
 - **Noms de tables** : toujours comme dans `schema.sql` et les migrations (`Tache`, `Chantier`…), jamais en minuscules : ça passe sous Windows (`lower_case_table_names = 1`), pas sur un MySQL Linux.
 - **Réglages de rapport des comptes particuliers** : aucune colonne ne les stocke (`Utilisateur` n'a ni couleur ni pied de page) et les PDF particuliers ne les lisent pas. La page Paramètres est donc en lecture seule pour eux (et pour les membres non-admin d'une entreprise). À construire avec le plan Pro (migration + lecture dans le PDF).
-- **Tests automatisés** (phase 4) et **Stripe** (reporté).
+- **Tests automatisés** (phase 4, en cours) et **Stripe** (reporté).

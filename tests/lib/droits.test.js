@@ -1,0 +1,43 @@
+import { describe, it, expect } from 'vitest';
+import { DROITS, aLeDroit } from '../../lib/droits.js';
+
+// Rôles : 1 = admin entreprise, 2 = chef de chantier, 3 = conducteur de travaux, 4 = ouvrier
+const ATTENDU = {
+  gererEntreprise: [1],
+  gererChantier: [1, 2],
+  suivreBudget: [1, 2, 3],
+  gererBudget: [1],
+  pointer: [1, 2, 3],
+};
+
+describe('DROITS', () => {
+  it('ne contient que les droits connus', () => {
+    expect(Object.keys(DROITS).sort()).toEqual(Object.keys(ATTENDU).sort());
+  });
+
+  for (const [droit, roles] of Object.entries(ATTENDU)) {
+    for (const role of [1, 2, 3, 4]) {
+      const autorise = roles.includes(role);
+      it(`${droit} : rôle ${role} ${autorise ? 'autorisé' : 'refusé'}`, () => {
+        expect(aLeDroit(role, droit)).toBe(autorise);
+      });
+    }
+  }
+});
+
+describe('aLeDroit', () => {
+  it('l’ouvrier n’a aucun droit de gestion', () => {
+    for (const droit of Object.keys(DROITS)) expect(aLeDroit(4, droit)).toBe(false);
+  });
+
+  it('accepte un rôle en texte (session JWT)', () => {
+    expect(aLeDroit('2', 'gererChantier')).toBe(true);
+    expect(aLeDroit('3', 'gererChantier')).toBe(false);
+  });
+
+  it('refuse sans rôle', () => {
+    for (const role of [undefined, null, '', 0, 'abc']) {
+      expect(aLeDroit(role, 'pointer')).toBe(false);
+    }
+  });
+});
