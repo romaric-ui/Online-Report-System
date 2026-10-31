@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import {
-  Building2,
   ArrowRight,
   Lock,
   BarChart3,
@@ -13,19 +12,28 @@ import {
   ShieldCheck,
   FileText,
   MessageSquare,
-  Loader2,
   TrendingUp,
   Calendar,
-  AlertTriangle,
   CheckCircle,
 } from "lucide-react";
+import StatutBadge from "../components/StatutBadge";
+import { Chargement, GrilleKpi, Kpi, Progression } from "../components/app/AppKit";
 
-const DEMO_CHANTIER_ID = process.env.NEXT_PUBLIC_DEMO_CHANTIER_ID || "7";
+const SECTIONS = [
+  { label: "Tâches et planning", icon: BarChart3, desc: "15 tâches · 3 en cours · Gantt CPM", locked: false },
+  { label: "Équipe et pointage", icon: Users, desc: "8 ouvriers · 85 % de présence · 30 jours", locked: false },
+  { label: "Budget et dépenses", icon: TrendingUp, desc: "45 M F prévus · 22 M F dépensés · 49 %", locked: false },
+  { label: "Sécurité HSE", icon: ShieldCheck, desc: "5 incidents · score moyen 88 %", locked: false },
+  { label: "Matériel", icon: Wrench, desc: "6 équipements affectés", locked: false },
+  { label: "Documents", icon: FileText, desc: "Plans, contrats, permis…", locked: true },
+  { label: "Messagerie interne", icon: MessageSquare, desc: "Messagerie par chantier", locked: true },
+  { label: "Rapports PDF automatiques", icon: FileText, desc: "Génération automatique", locked: true },
+  { label: "Gantt avancé", icon: BarChart3, desc: "Chemin critique · dépendances", locked: false },
+];
 
 export default function DemoPage() {
-  const { data: session, status } = useSession();
+  const { status } = useSession();
   const router = useRouter();
-  const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -35,9 +43,7 @@ export default function DemoPage() {
 
   const fetchDemo = async () => {
     try {
-      const res = await fetch(`/api/demo/chantier`);
-      const json = await res.json();
-      if (json.success) setData(json.data);
+      await fetch(`/api/demo/chantier`);
     } catch {
     } finally {
       setLoading(false);
@@ -46,231 +52,105 @@ export default function DemoPage() {
 
   if (loading)
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
+      <div className="min-h-screen bg-app-bg">
+        <Chargement texte="Chargement de la démo…" />
       </div>
     );
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-app-bg text-app-text">
       {/* Bandeau démo */}
-      <div className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-6 py-4">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-2 h-2 bg-white rounded-full animate-pulse" />
-            <p className="font-semibold">
-              Mode démo — Chantier "Construction Villa R+2 — Cotonou"
-            </p>
-            <span className="text-emerald-200 text-sm hidden sm:block">
-              Toutes les données sont fictives
-            </span>
-          </div>
-          <button
-            onClick={() => router.push("/inscription")}
-            className="shrink-0 flex items-center gap-2 bg-white text-emerald-700 px-4 py-2 rounded-xl font-semibold text-sm hover:bg-emerald-50 transition"
-          >
-            Créer mon compte <ArrowRight className="w-4 h-4" />
+      <div className="bg-app-surface border-b border-app-border px-4 sm:px-6 py-3">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px]">
+            <span className="font-data text-[12px] font-semibold uppercase tracking-[0.08em] text-app-accent-text">Mode démo</span>
+            <span className="text-app-muted">Toutes les données sont fictives.</span>
+          </p>
+          <button type="button" onClick={() => router.push("/inscription")} className="btn btn-primary">
+            Créer mon compte <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      <div className="max-w-6xl mx-auto px-6 py-8 space-y-6">
-        {/* Header chantier */}
-        <div className="rounded-[2rem] bg-white p-8 shadow-xl border border-slate-200">
-          <div className="flex items-start justify-between mb-6">
-            <div>
-              <div className="flex items-center gap-3 mb-2">
-                <span className="px-3 py-1 bg-emerald-100 text-emerald-700 rounded-full text-xs font-semibold">
-                  En cours
-                </span>
-                <span className="text-slate-400 text-sm">Réf. DEMO-2024</span>
-              </div>
-              <h1 className="text-3xl font-bold text-slate-900">
-                Construction Villa R+2 — Cotonou
-              </h1>
-              <p className="text-slate-500 mt-1">
-                Quartier Fidjrossè, Cotonou, Bénin · Client : Famille ADANDE
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-4xl font-bold text-emerald-600">67%</p>
-              <p className="text-slate-500 text-sm">Avancement</p>
-            </div>
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        {/* En-tête du chantier */}
+        <section className="rounded-xl bg-app-surface border border-app-border p-5 sm:p-6">
+          <div className="flex flex-wrap items-center gap-3 mb-2">
+            <StatutBadge statut="en_cours" />
+            <span className="font-data text-[13px] text-app-faint">Réf. DEMO-2024</span>
           </div>
+          <h1 className="text-[1.75rem] sm:text-3xl font-semibold leading-[1.08] tracking-[-0.025em]">
+            Construction Villa R+2 à Cotonou
+          </h1>
+          <p className="mt-1 text-[15px] text-app-muted">
+            Quartier Fidjrossè, Cotonou, Bénin · Client : famille ADANDE
+          </p>
+          <Progression valeur={67} label="Avancement du chantier" className="mt-5" />
+        </section>
 
-          {/* Barre progression */}
-          <div className="w-full bg-slate-100 rounded-full h-3 mb-6">
-            <div
-              className="bg-emerald-500 h-3 rounded-full"
-              style={{ width: "67%" }}
-            />
-          </div>
+        <GrilleKpi className="">
+          <Kpi label="Budget prévu" valeur="45 000 000 F" icone={TrendingUp} />
+          <Kpi label="Fin prévue" valeur="30 oct. 2024" icone={Calendar} />
+          <Kpi label="Équipe" valeur="8 ouvriers" icone={Users} />
+          <Kpi label="Tâches" valeur="15" icone={CheckCircle} />
+        </GrilleKpi>
 
-          {/* KPIs */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-            {[
-              {
-                label: "Budget prévu",
-                value: "45 000 000 F",
-                icon: TrendingUp,
-                color: "text-blue-600",
-              },
-              {
-                label: "Date fin prévue",
-                value: "30 Oct 2024",
-                icon: Calendar,
-                color: "text-purple-600",
-              },
-              {
-                label: "Équipe",
-                value: "8 ouvriers",
-                icon: Users,
-                color: "text-orange-600",
-              },
-              {
-                label: "Tâches",
-                value: "15 tâches",
-                icon: CheckCircle,
-                color: "text-emerald-600",
-              },
-            ].map(({ label, value, icon: Icon, color }) => (
-              <div
-                key={label}
-                className="rounded-2xl bg-slate-50 border border-slate-100 p-4 text-center"
-              >
-                <Icon className={`w-5 h-5 mx-auto mb-2 ${color}`} />
-                <p className="font-bold text-slate-900 text-sm">{value}</p>
-                <p className="text-xs text-slate-500 mt-0.5">{label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Sections disponibles */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[
-            {
-              label: "Tâches & Planning",
-              icon: BarChart3,
-              color: "bg-blue-100 text-blue-600",
-              desc: "15 tâches · 3 en cours · Gantt CPM",
-              href: null,
-              locked: false,
-            },
-            {
-              label: "Équipe & Pointage",
-              icon: Users,
-              color: "bg-violet-100 text-violet-600",
-              desc: "8 ouvriers · 85% présence · 30 jours",
-              href: null,
-              locked: false,
-            },
-            {
-              label: "Budget & Dépenses",
-              icon: TrendingUp,
-              color: "bg-emerald-100 text-emerald-600",
-              desc: "45M F prévu · 22M F dépensé · 49%",
-              href: null,
-              locked: false,
-            },
-            {
-              label: "Sécurité HSE",
-              icon: ShieldCheck,
-              color: "bg-red-100 text-red-600",
-              desc: "5 incidents · Score moyen 88%",
-              href: null,
-              locked: false,
-            },
-            {
-              label: "Matériel",
-              icon: Wrench,
-              color: "bg-orange-100 text-orange-600",
-              desc: "6 équipements affectés",
-              href: null,
-              locked: false,
-            },
-            {
-              label: "Documents",
-              icon: FileText,
-              color: "bg-pink-100 text-pink-600",
-              desc: "Plans, contrats, permis...",
-              href: null,
-              locked: true,
-            },
-            {
-              label: "Chat interne",
-              icon: MessageSquare,
-              color: "bg-teal-100 text-teal-600",
-              desc: "Messagerie par chantier",
-              href: null,
-              locked: true,
-            },
-            {
-              label: "Rapports auto PDF",
-              icon: FileText,
-              color: "bg-indigo-100 text-indigo-600",
-              desc: "Génération automatique",
-              href: null,
-              locked: true,
-            },
-            {
-              label: "Gantt avancé",
-              icon: BarChart3,
-              color: "bg-cyan-100 text-cyan-600",
-              desc: "Chemin critique · Dépendances",
-              href: null,
-              locked: false,
-            },
-          ].map(({ label, icon: Icon, color, desc, href, locked }) => (
-            <button
-              key={label}
-              onClick={() =>
-                locked ? router.push("/inscription") : href && router.push(href)
-              }
-              className={`group p-6 rounded-2xl bg-white border-2 text-left transition-all ${locked ? "border-slate-100 opacity-70" : "border-slate-200 hover:border-emerald-300 hover:shadow-lg"}`}
-            >
-              <div className="flex items-start justify-between mb-3">
-                <div className={`rounded-xl p-2.5 w-fit ${color}`}>
-                  <Icon className="w-5 h-5" />
+        {/* Modules */}
+        <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {SECTIONS.map(({ label, icon: Icon, desc, locked }) => {
+            const contenu = (
+              <>
+                <div className="flex items-start justify-between mb-3">
+                  <span className="w-10 h-10 rounded-lg border border-app-border bg-app-subtle flex items-center justify-center">
+                    <Icon className="w-5 h-5 text-app-faint" aria-hidden="true" />
+                  </span>
+                  {locked && <Lock className="w-4 h-4 text-app-faint" aria-label="Réservé aux comptes" />}
                 </div>
-                {locked && <Lock className="w-4 h-4 text-slate-400" />}
-              </div>
-              <h3 className="font-semibold text-slate-900 mb-1">{label}</h3>
-              <p className="text-xs text-slate-500">{desc}</p>
-              {locked && (
-                <p className="text-xs text-emerald-600 font-semibold mt-2">
-                  Créer un compte →
-                </p>
-              )}
-            </button>
-          ))}
-        </div>
+                <h2 className="font-semibold text-app-text mb-1">{label}</h2>
+                <p className="text-[15px] text-app-muted">{desc}</p>
+                {locked && (
+                  <p className="mt-2 inline-flex items-center gap-1 text-[15px] font-semibold text-app-accent-text">
+                    Créer un compte <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </p>
+                )}
+              </>
+            );
+            return (
+              <li key={label}>
+                {locked ? (
+                  <button
+                    type="button"
+                    onClick={() => router.push("/inscription")}
+                    className="h-full w-full p-5 rounded-xl bg-app-subtle border border-dashed border-app-border-strong text-left transition-colors hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+                  >
+                    {contenu}
+                  </button>
+                ) : (
+                  <div className="h-full p-5 rounded-xl bg-app-surface border border-app-border">{contenu}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
 
-        {/* CTA inscription */}
-        <div className="rounded-[2rem] bg-gradient-to-r from-emerald-600 to-teal-600 p-8 text-white text-center">
-          <h2 className="text-2xl font-bold mb-2">
-            Prêt à gérer vos vrais chantiers ?
+        {/* Appel à l'inscription */}
+        <section className="rounded-xl bg-app-surface border border-app-border p-6 sm:p-8 text-center">
+          <h2 className="text-2xl font-semibold tracking-[-0.02em] mb-2">
+            Prêt à gérer vos vrais chantiers&nbsp;?
           </h2>
-          <p className="text-emerald-100 mb-6">
-            Créez votre compte entreprise et commencez votre essai gratuit de 7
-            jours.
+          <p className="text-[15px] text-app-muted mb-6">
+            Créez votre compte entreprise et commencez votre essai gratuit de 7 jours.
           </p>
           <div className="flex flex-col sm:flex-row gap-3 justify-center">
-            <button
-              onClick={() => router.push("/inscription")}
-              className="px-8 py-3 bg-white text-emerald-700 rounded-xl font-semibold hover:bg-emerald-50 transition shadow-lg"
-            >
-              Créer mon compte — Essai gratuit 7 jours
+            <button type="button" onClick={() => router.push("/inscription")} className="btn btn-primary">
+              Démarrer l’essai gratuit
             </button>
-            <button
-              onClick={() => router.push("/bienvenue")}
-              className="px-8 py-3 bg-emerald-700 text-white rounded-xl font-semibold hover:bg-emerald-800 transition"
-            >
+            <button type="button" onClick={() => router.push("/bienvenue")} className="btn btn-soft">
               Retour
             </button>
           </div>
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }

@@ -305,36 +305,6 @@ html {
 }
 
 /* ═══════════════════════════════════════════════════════
-   ANCIENNES VARIABLES « NEUMORPHISM » — raccordées aux rôles --app-*
-   Encore lues en style inline par quelques pages (profil, inscription…) :
-   à retirer quand ces pages seront reprises.
-   Les « ombres » deviennent des bordures fines (anneau de 1 px).
-   ═══════════════════════════════════════════════════════ */
-
-:root {
-  --bg-base: var(--app-bg);
-  --bg-surface: var(--app-surface);
-  --bg-elevated: var(--app-subtle);
-  --color-primary: var(--app-accent);
-  --color-primary-hover: var(--app-accent-hover);
-  --color-accent: var(--app-accent);
-  --color-text-primary: var(--app-text);
-  --color-text-secondary: var(--app-muted);
-  --color-text-muted: var(--app-faint);
-  --color-danger: var(--app-danger);
-  --color-success: var(--app-success);
-  --color-warning: #B76E00;
-  --border-radius-sm: 6px;
-  --border-radius-md: 8px;
-  --border-radius-lg: 12px;
-  --border-radius-xl: 16px;
-  --border-radius-full: 9999px;
-  --shadow-neu-flat: 0 0 0 1px var(--app-border);
-  --shadow-neu-pressed: inset 0 0 0 1px var(--app-border-strong);
-  --shadow-neu-raised: 0 0 0 1px var(--app-border-strong);
-}
-
-/* ═══════════════════════════════════════════════════════
    TOKENS BTP — ardoise + orange sécurité (sidebar & navigation)
    ═══════════════════════════════════════════════════════ */
 

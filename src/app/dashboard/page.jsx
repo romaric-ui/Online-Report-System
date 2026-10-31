@@ -3,12 +3,30 @@ import { useState, useEffect } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import {
-  FileText, Plus, Eye, Download, Edit2, Trash2,
-  Calendar, Clock, User, Building, Search, Filter,
-  ChevronLeft, ChevronRight, CheckCircle, XCircle,
-  AlertCircle, BarChart3, TrendingUp, Lock, Zap,
+  FileText, Plus, Eye, Edit2, Trash2, Calendar, Clock, Building, Search,
+  ChevronLeft, ChevronRight, CheckCircle, XCircle, Lock, Zap,
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
+import Modal from '../components/Modal';
+import FenetreAbonnement from '../components/app/FenetreAbonnement';
+import { Alerte, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, Pastille } from '../components/app/AppKit';
+
+const STATUT_RAPPORT = {
+  valide:     { label: 'Validé',     ton: 'ok' },
+  en_attente: { label: 'En attente', ton: 'attente' },
+  rejete:     { label: 'Rejeté',     ton: 'alerte' },
+};
+
+const AVANTAGES_PRO = [
+  'Rapports d’inspection illimités',
+  'Personnalisation complète (logo, couleurs)',
+  'Modèles de rapports professionnels',
+  'Export PDF haute qualité',
+  'Historique complet',
+  'Assistance prioritaire',
+];
+
+const dateFr = (d) => (d ? new Date(d).toLocaleDateString('fr-FR') : '—');
 
 export default function UserDashboard() {
   const { data: session, status } = useSession();
@@ -30,8 +48,8 @@ export default function UserDashboard() {
   const [sortBy, setSortBy] = useState('date_desc');
 
   // Modales
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedReport, setSelectedReport] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [showPaywall, setShowPaywall] = useState(false);
 
   useEffect(() => {
@@ -111,7 +129,6 @@ export default function UserDashboard() {
   const indexOfFirstReport = indexOfLastReport - reportsPerPage;
   const currentReports = filteredReports.slice(indexOfFirstReport, indexOfLastReport);
   const totalPages = Math.ceil(filteredReports.length / reportsPerPage);
-  const paginate = (pageNumber) => setCurrentPage(pageNumber);
 
   const stats = {
     total: reports.length,
@@ -122,323 +139,226 @@ export default function UserDashboard() {
 
   const handleView = (report) => router.push(`/?view=${report.id_rapport}`);
   const handleEdit = (report) => router.push(`/?edit=${report.id_rapport}`);
-  const handleDelete = (report) => { setSelectedReport(report); setShowDeleteModal(true); };
 
   const confirmDelete = async () => {
+    setDeleting(true);
     try {
       const response = await fetch(`/api/reports/${selectedReport.id_rapport}`, { method: 'DELETE' });
       if (!response.ok) throw new Error('Erreur suppression');
       await fetchReports();
-      setShowDeleteModal(false);
       setSelectedReport(null);
     } catch (err) {
-      alert('Erreur lors de la suppression');
+      setError('Erreur lors de la suppression du rapport');
+      setSelectedReport(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const getStatusBadge = (statut) => {
-    switch (statut) {
-      case 'valide': return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700 border border-green-200">
-          <CheckCircle className="w-3 h-3" />Valide
-        </span>
-      );
-      case 'en_attente': return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-orange-100 text-orange-700 border border-orange-200">
-          <Clock className="w-3 h-3" />En attente
-        </span>
-      );
-      case 'rejete': return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-200">
-          <XCircle className="w-3 h-3" />Rejeté
-        </span>
-      );
-      default: return (
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 border border-gray-200">
-          <AlertCircle className="w-3 h-3" />Brouillon
-        </span>
-      );
-    }
-  };
+  const filtre = searchTerm || statusFilter !== 'all';
+  const limiteAtteinte = !!limiteInfo?.limite_atteinte;
+  const boutonNouveau = (
+    <button type="button" onClick={handleNouveauRapport} className={limiteAtteinte ? 'btn btn-soft' : 'btn btn-primary'}>
+      {limiteAtteinte ? <Lock className="w-4 h-4" aria-hidden="true" /> : <Plus className="w-4 h-4" aria-hidden="true" />}
+      {limiteAtteinte ? 'Limite atteinte' : 'Nouveau rapport'}
+    </button>
+  );
 
   if (loading || status === 'loading') {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-indigo-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-blue-600 mx-auto" />
-          <p className="mt-4 text-gray-600">Chargement...</p>
-        </div>
-      </div>
+      <AppLayout>
+        <Chargement texte="Chargement des rapports…" />
+      </AppLayout>
     );
   }
 
   return (
     <AppLayout>
-      <main className="max-w-7xl mx-auto px-6 py-8">
+      <EnTetePage
+        niveau="h1"
+        titre="Mes rapports"
+        description="Vos rapports de visite de chantier, à consulter, modifier ou exporter."
+        actions={boutonNouveau}
+      />
 
-        {/* Bannière limite gratuite */}
-        {limiteInfo && !limiteInfo.is_abonne && (
-          <div className={`rounded-2xl p-4 mb-6 flex items-center justify-between gap-4 ${limiteInfo.limite_atteinte ? 'bg-red-50 border border-red-200' : 'bg-blue-50 border border-blue-200'}`}>
-            <div className="flex items-center gap-3">
-              {limiteInfo.limite_atteinte
-                ? <Lock className="w-5 h-5 text-red-500 shrink-0" />
-                : <Zap className="w-5 h-5 text-blue-500 shrink-0" />
-              }
-              <div>
-                {limiteInfo.limite_atteinte ? (
-                  <>
-                    <p className="font-semibold text-red-700">Limite gratuite atteinte</p>
-                    <p className="text-sm text-red-600">Vous avez utilisé votre rapport gratuit. Passez au plan Pro pour créer des rapports illimités.</p>
-                  </>
-                ) : (
-                  <>
-                    <p className="font-semibold text-blue-700">Plan gratuit — {1 - (limiteInfo.nb_rapports || 0)} rapport restant</p>
-                    <p className="text-sm text-blue-600">Passez au plan Pro pour des rapports illimités et des fonctionnalités avancées.</p>
-                  </>
-                )}
-              </div>
-            </div>
-            <button
-              onClick={() => setShowPaywall(true)}
-              className="shrink-0 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold transition-all"
-            >
-              Passer au Pro
-            </button>
-          </div>
-        )}
-
-        {/* Statistiques */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          {[
-            { label: 'Total Rapports', value: stats.total, icon: FileText, color: 'blue' },
-            { label: 'En Attente', value: stats.enAttente, icon: Clock, color: 'orange' },
-            { label: 'Validés', value: stats.valides, icon: CheckCircle, color: 'green' },
-            { label: 'Rejetés', value: stats.rejetes, icon: XCircle, color: 'red' },
-          ].map(({ label, value, icon: Icon, color }) => (
-            <div key={label} className="bg-white rounded-2xl shadow-lg p-6 border border-gray-100 hover:shadow-xl transition-shadow">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-gray-500 text-sm font-medium">{label}</p>
-                  <p className="text-3xl font-bold text-gray-900 mt-2">{value}</p>
-                </div>
-                <div className={`w-14 h-14 bg-gradient-to-br from-${color}-100 to-${color}-200 rounded-2xl flex items-center justify-center shadow-md`}>
-                  <Icon className={`w-7 h-7 text-${color}-600`} />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Barre d'actions */}
-        <div className="bg-white rounded-2xl shadow-lg p-6 mb-6 border border-gray-100">
-          <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
-            <button
-              onClick={handleNouveauRapport}
-              className={`w-full md:w-auto flex items-center justify-center gap-2 px-6 py-3 rounded-xl font-semibold shadow-lg transition-all ${
-                limiteInfo?.limite_atteinte
-                  ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                  : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white hover:shadow-xl'
-              }`}
-            >
-              {limiteInfo?.limite_atteinte ? <Lock className="w-5 h-5" /> : <Plus className="w-5 h-5" />}
-              {limiteInfo?.limite_atteinte ? 'Limite atteinte' : 'Nouveau Rapport'}
-            </button>
-
-            <div className="flex flex-col md:flex-row gap-3 w-full md:w-auto">
-              <div className="relative flex-1 md:w-64">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
-                <input
-                  type="text"
-                  placeholder="Rechercher..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition-all"
-                />
-              </div>
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 transition-all">
-                <option value="all">Tous les statuts</option>
-                <option value="en_attente">En attente</option>
-                <option value="valide">Validés</option>
-                <option value="rejete">Rejetés</option>
-              </select>
-              <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}
-                className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 transition-all">
-                <option value="date_desc">Plus récents</option>
-                <option value="date_asc">Plus anciens</option>
-                <option value="name_asc">Nom A-Z</option>
-                <option value="name_desc">Nom Z-A</option>
-              </select>
-            </div>
-          </div>
-          <div className="mt-4 text-sm text-gray-600">
-            <span className="font-semibold text-blue-600">{filteredReports.length}</span> rapport(s) trouvé(s)
-          </div>
-        </div>
-
-        {/* Liste des rapports */}
-        {currentReports.length === 0 ? (
-          <div className="bg-white rounded-2xl shadow-lg p-12 text-center border border-gray-100">
-            <FileText className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-            <h3 className="text-xl font-bold text-gray-900 mb-2">Aucun rapport trouvé</h3>
-            <p className="text-gray-600 mb-6">Commencez par créer votre premier rapport</p>
-            {!limiteInfo?.limite_atteinte && (
-              <button onClick={handleNouveauRapport}
-                className="inline-flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold shadow-lg transition-all">
-                <Plus className="w-5 h-5" />Créer un rapport
-              </button>
-            )}
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-              {currentReports.map((report) => (
-                <div key={report.id}
-                  className="bg-white rounded-2xl shadow-lg p-6 border border-gray-100 hover:shadow-xl hover:border-blue-200 transition-all group">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 bg-gradient-to-br from-blue-100 to-indigo-200 rounded-xl flex items-center justify-center shadow-md group-hover:scale-110 transition-transform">
-                        <FileText className="w-6 h-6 text-blue-600" />
-                      </div>
-                      <div>
-                        <h3 className="font-bold text-gray-900 truncate max-w-[150px]">{report.nom_chantier}</h3>
-                        <p className="text-xs text-gray-500">N° {report.numero_rapport}</p>
-                      </div>
-                    </div>
-                    {getStatusBadge(report.statut)}
-                  </div>
-                  <div className="space-y-2 mb-4">
-                    <div className="flex items-center gap-2 text-sm text-gray-600">
-                      <Building className="w-4 h-4 text-gray-400" />
-                      <span className="truncate">{report.adresse_chantier}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-gray-600">
-                      <Calendar className="w-4 h-4 text-gray-400" />
-                      <span>{new Date(report.date_visite).toLocaleDateString('fr-FR')}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-gray-600">
-                      <Clock className="w-4 h-4 text-gray-400" />
-                      <span>Créé le {new Date(report.date_creation).toLocaleDateString('fr-FR')}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 pt-4 border-t border-gray-200">
-                    <button onClick={() => handleView(report)}
-                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg font-medium transition-all">
-                      <Eye className="w-4 h-4" />Voir
-                    </button>
-                    <button onClick={() => handleEdit(report)}
-                      className="flex-1 flex items-center justify-center gap-2 px-3 py-2 bg-green-50 hover:bg-green-100 text-green-600 rounded-lg font-medium transition-all">
-                      <Edit2 className="w-4 h-4" />Modifier
-                    </button>
-                    <button onClick={() => handleDelete(report)}
-                      className="p-2 hover:bg-red-50 text-red-600 rounded-lg transition-all" title="Supprimer">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {totalPages > 1 && (
-              <div className="bg-white rounded-2xl shadow-lg p-6 border border-gray-100">
-                <div className="flex items-center justify-between">
-                  <button onClick={() => paginate(currentPage - 1)} disabled={currentPage === 1}
-                    className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all">
-                    <ChevronLeft className="w-4 h-4" />Précédent
-                  </button>
-                  <div className="flex items-center gap-2">
-                    {[...Array(totalPages)].map((_, index) => (
-                      <button key={`page-${index + 1}`} onClick={() => paginate(index + 1)}
-                        className={`w-10 h-10 rounded-lg font-semibold transition-all ${currentPage === index + 1 ? 'bg-blue-600 text-white shadow-lg' : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-300'}`}>
-                        {index + 1}
-                      </button>
-                    ))}
-                  </div>
-                  <button onClick={() => paginate(currentPage + 1)} disabled={currentPage === totalPages}
-                    className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed transition-all">
-                    Suivant<ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </main>
-
-      {/* Modal Paywall */}
-      {showPaywall && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-[2rem] shadow-2xl max-w-md w-full p-8">
-            <div className="text-center mb-6">
-              <div className="w-16 h-16 bg-indigo-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Zap className="w-8 h-8 text-indigo-600" />
-              </div>
-              <h3 className="text-2xl font-bold text-gray-900 mb-2">Passez au plan Pro</h3>
-              <p className="text-gray-500">Débloquez des rapports illimités et toutes les fonctionnalités avancées.</p>
-            </div>
-
-            <div className="space-y-3 mb-6">
-              {[
-                'Rapports d\'inspection illimités',
-                'Personnalisation complète (logo, couleurs)',
-                'Templates de rapports professionnels',
-                'Export PDF haute qualité',
-                'Historique complet',
-                'Support prioritaire',
-              ].map((feature) => (
-                <div key={feature} className="flex items-center gap-3">
-                  <CheckCircle className="w-5 h-5 text-green-500 shrink-0" />
-                  <span className="text-sm text-gray-700">{feature}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="text-center mb-6">
-              <span className="text-4xl font-bold text-indigo-600">9€</span>
-              <span className="text-gray-500">/mois</span>
-            </div>
-
-            <div className="flex gap-3">
-              <button onClick={() => setShowPaywall(false)}
-                className="flex-1 px-4 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold transition-all">
-                Plus tard
-              </button>
-              <button onClick={() => router.push('/abonnement-particulier')}
-                className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold transition-all shadow-lg">
-                S'abonner
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal suppression */}
-      {showDeleteModal && selectedReport && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6">
-            <div className="text-center">
-              <div className="w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Trash2 className="w-8 h-8 text-red-600" />
-              </div>
-              <h3 className="text-2xl font-bold text-gray-900 mb-2">Confirmer la suppression</h3>
-              <p className="text-gray-600 mb-6">
-                Voulez-vous vraiment supprimer le rapport <br />
-                <span className="font-semibold">{selectedReport.nom_chantier}</span> ?
+      {/* Bannière limite gratuite */}
+      {limiteInfo && !limiteInfo.is_abonne && (
+        <div className={`rounded-xl border p-4 mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 ${limiteAtteinte ? 'border-app-danger bg-app-danger-soft' : 'border-app-border bg-app-accent-soft'}`}>
+          <div className="flex items-start gap-3">
+            {limiteAtteinte
+              ? <Lock className="w-5 h-5 mt-0.5 text-app-danger shrink-0" aria-hidden="true" />
+              : <Zap className="w-5 h-5 mt-0.5 text-app-accent-text shrink-0" aria-hidden="true" />}
+            <div>
+              <p className="font-semibold text-app-text">
+                {limiteAtteinte
+                  ? 'Limite gratuite atteinte'
+                  : `Plan gratuit : ${Math.max(0, 1 - (limiteInfo.nb_rapports || 0))} rapport restant`}
+              </p>
+              <p className="text-[15px] text-app-muted">
+                {limiteAtteinte
+                  ? 'Vous avez utilisé votre rapport gratuit. Passez au plan Pro pour créer des rapports sans limite.'
+                  : 'Passez au plan Pro pour des rapports illimités et des fonctionnalités avancées.'}
               </p>
             </div>
-            <div className="flex gap-3">
-              <button onClick={() => setShowDeleteModal(false)}
-                className="flex-1 px-4 py-3 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl font-semibold transition-all">
-                Annuler
-              </button>
-              <button onClick={confirmDelete}
-                className="flex-1 px-4 py-3 bg-red-600 hover:bg-red-700 text-white rounded-xl font-semibold transition-all shadow-lg hover:shadow-xl">
-                Supprimer
-              </button>
-            </div>
           </div>
+          <button type="button" onClick={() => setShowPaywall(true)} className="btn btn-primary shrink-0">
+            Passer au plan Pro
+          </button>
         </div>
       )}
+
+      <GrilleKpi>
+        <Kpi label="Rapports" valeur={stats.total} icone={FileText} />
+        <Kpi label="En attente" valeur={stats.enAttente} icone={Clock} ton={stats.enAttente ? 'accent' : 'neutre'} />
+        <Kpi label="Validés" valeur={stats.valides} icone={CheckCircle} ton={stats.valides ? 'ok' : 'neutre'} />
+        <Kpi label="Rejetés" valeur={stats.rejetes} icone={XCircle} ton={stats.rejetes ? 'alerte' : 'neutre'} />
+      </GrilleKpi>
+
+      <div className="flex flex-col md:flex-row gap-3 mb-3">
+        <div className="relative flex-1">
+          <label htmlFor="rap-search" className="sr-only">Rechercher un rapport</label>
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-app-faint" aria-hidden="true" />
+          <input
+            id="rap-search"
+            type="search"
+            placeholder="Chantier, n° d’affaire ou n° de rapport"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="input-neu pl-10"
+          />
+        </div>
+        <div className="md:w-52">
+          <label htmlFor="rap-statut" className="sr-only">Filtrer par statut</label>
+          <select id="rap-statut" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="select-neu">
+            <option value="all">Tous les statuts</option>
+            <option value="en_attente">En attente</option>
+            <option value="valide">Validés</option>
+            <option value="rejete">Rejetés</option>
+          </select>
+        </div>
+        <div className="md:w-48">
+          <label htmlFor="rap-tri" className="sr-only">Trier</label>
+          <select id="rap-tri" value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="select-neu">
+            <option value="date_desc">Plus récents</option>
+            <option value="date_asc">Plus anciens</option>
+            <option value="name_asc">Nom A-Z</option>
+            <option value="name_desc">Nom Z-A</option>
+          </select>
+        </div>
+      </div>
+      <p className="mb-6 text-[15px] text-app-muted" aria-live="polite">
+        <span className="font-data font-semibold text-app-text">{filteredReports.length}</span> rapport{filteredReports.length > 1 ? 's' : ''} trouvé{filteredReports.length > 1 ? 's' : ''}
+      </p>
+
+      {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
+
+      {currentReports.length === 0 ? (
+        filtre ? (
+          <EtatVide icone={Search} titre="Aucun rapport trouvé" texte="Modifiez la recherche ou le filtre de statut."
+            action={<button type="button" onClick={() => { setSearchTerm(''); setStatusFilter('all'); }} className="btn btn-soft">Effacer les filtres</button>} />
+        ) : (
+          <EtatVide icone={FileText} titre="Aucun rapport" texte="Commencez par créer votre premier rapport de visite."
+            action={!limiteAtteinte && boutonNouveau} />
+        )
+      ) : (
+        <>
+          <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 mb-6">
+            {currentReports.map((report) => {
+              const st = STATUT_RAPPORT[report.statut] || { label: 'Brouillon', ton: 'neutre' };
+              return (
+                <li key={report.id_rapport ?? report.id} className="flex flex-col rounded-xl bg-app-surface border border-app-border p-5">
+                  <div className="flex items-start justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span aria-hidden="true" className="w-11 h-11 shrink-0 rounded-lg border border-app-border bg-app-subtle flex items-center justify-center">
+                        <FileText className="w-5 h-5 text-app-faint" />
+                      </span>
+                      <div className="min-w-0">
+                        <h2 className="text-[17px] font-semibold leading-tight text-app-text truncate">{report.nom_chantier}</h2>
+                        <p className="font-data text-[13px] text-app-muted">N° {report.numero_rapport}</p>
+                      </div>
+                    </div>
+                    <Pastille ton={st.ton}>{st.label}</Pastille>
+                  </div>
+
+                  <ul className="space-y-1.5 mb-4 text-[15px] text-app-muted">
+                    <li className="flex items-center gap-2 min-w-0">
+                      <Building className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                      <span className="truncate">{report.adresse_chantier || 'Adresse non renseignée'}</span>
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                      Visite du {dateFr(report.date_visite)}
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                      Créé le {dateFr(report.date_creation)}
+                    </li>
+                  </ul>
+
+                  <div className="mt-auto flex items-center gap-2 pt-4 border-t border-app-border">
+                    <button type="button" onClick={() => handleView(report)} className="btn btn-soft flex-1">
+                      <Eye className="w-4 h-4" aria-hidden="true" />Voir
+                    </button>
+                    <button type="button" onClick={() => handleEdit(report)} className="btn btn-soft flex-1">
+                      <Edit2 className="w-4 h-4" aria-hidden="true" />Modifier
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedReport(report)}
+                      aria-label={`Supprimer le rapport ${report.nom_chantier || ''}`}
+                      className="w-10 h-10 shrink-0 rounded-lg flex items-center justify-center text-app-danger hover:bg-app-danger-soft transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          {totalPages > 1 && (
+            <nav aria-label="Pagination des rapports" className="flex items-center justify-between gap-3">
+              <button type="button" onClick={() => setCurrentPage(currentPage - 1)} disabled={currentPage === 1}
+                className="btn btn-soft disabled:opacity-50 disabled:cursor-not-allowed">
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />Précédent
+              </button>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {[...Array(totalPages)].map((_, index) => {
+                  const page = index + 1;
+                  const active = currentPage === page;
+                  return (
+                    <button key={page} type="button" onClick={() => setCurrentPage(page)} aria-current={active ? 'page' : undefined}
+                      className={`w-10 h-10 rounded-lg font-data text-[15px] font-semibold border transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${active ? 'bg-app-accent border-app-accent text-app-on-accent' : 'bg-app-surface border-app-border text-app-text hover:bg-app-hover'}`}>
+                      {page}
+                    </button>
+                  );
+                })}
+              </div>
+              <button type="button" onClick={() => setCurrentPage(currentPage + 1)} disabled={currentPage === totalPages}
+                className="btn btn-soft disabled:opacity-50 disabled:cursor-not-allowed">
+                Suivant<ChevronRight className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </nav>
+          )}
+        </>
+      )}
+
+      <FenetreAbonnement
+        isOpen={showPaywall}
+        onClose={() => setShowPaywall(false)}
+        intro="Débloquez des rapports illimités et toutes les fonctionnalités avancées."
+        avantages={AVANTAGES_PRO}
+      />
+
+      <Modal isOpen={!!selectedReport} onClose={() => !deleting && setSelectedReport(null)} title="Supprimer le rapport" size="sm">
+        <p className="text-[15px] text-app-text">
+          Le rapport <strong className="font-semibold">{selectedReport?.nom_chantier}</strong> sera supprimé définitivement.
+        </p>
+        <div className="flex justify-end gap-3 mt-6">
+          <button type="button" onClick={() => setSelectedReport(null)} disabled={deleting} className="btn btn-soft">Annuler</button>
+          <button type="button" onClick={confirmDelete} disabled={deleting} className="btn btn-danger">{deleting ? 'Suppression…' : 'Supprimer'}</button>
+        </div>
+      </Modal>
     </AppLayout>
   );
 }
