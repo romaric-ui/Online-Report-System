@@ -2,8 +2,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../lib/repositories/chantier.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../lib/api-response.js';
-import { requireTenant, requireRole } from '../../../../lib/tenant.js';
-import { DROITS } from '../../../../lib/droits.js';
+import { requireTenant, requireRole, filtreChantiersVisibles } from '../../../../lib/tenant.js';
+import { DROITS, limiteAuxChantiersAffectes } from '../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../lib/errors/index.js';
 import { checkPlanLimit } from '../../../../lib/plan-guard.js';
 
@@ -38,6 +38,8 @@ async function handleGET(request) {
     limit,
     search,
     statut,
+    // Chef de chantier : seulement les chantiers qui lui sont affectés
+    filtre: filtreChantiersVisibles(session),
   });
 
   return successResponse(chantiers);
@@ -92,6 +94,14 @@ async function handlePOST(request) {
     description: description || null,
     created_by: parseInt(session.user.id, 10),
   });
+
+  // Un chef de chantier qui crée un chantier en devient membre, sinon il ne le verrait plus
+  if (limiteAuxChantiersAffectes(session.user.roleEntreprise)) {
+    await chantierRepo.raw(
+      'INSERT IGNORE INTO ChantierMembre (id_chantier, id_utilisateur, affecte_par) VALUES (?, ?, ?)',
+      [chantier.id_chantier, parseInt(session.user.id, 10), parseInt(session.user.id, 10)]
+    );
+  }
 
   return createdResponse({ message: 'Chantier créé avec succès', id_chantier: chantier.id_chantier });
 }

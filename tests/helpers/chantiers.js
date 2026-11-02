@@ -7,6 +7,11 @@ export const CHANTIERS = {
   6: { id_chantier: 6, id_entreprise: 2, nom: 'Immeuble voisin' },
 };
 
+// Table ChantierMembre simulée, « chantier:compte ». Par défaut le compte 10 (sessionMembre)
+// est affecté au chantier 5 : un chef de chantier y a accès. Remise à zéro par reinitialiser().
+const MEMBRES_PAR_DEFAUT = ['5:10'];
+export const MEMBRES = new Set(MEMBRES_PAR_DEFAUT);
+
 /** Faux chantierRepo (findById lève NotFoundError comme le vrai). */
 export function fauxChantierRepo() {
   return {
@@ -17,11 +22,21 @@ export function fauxChantierRepo() {
     }),
     findOneBy: vi.fn(async (_where, [id]) => CHANTIERS[id] || null),
     updateProgression: vi.fn(async () => {}),
+    raw: vi.fn(async (sql, params = []) => {
+      if (sql.includes('FROM ChantierMembre WHERE id_chantier = ? AND id_utilisateur = ?')) {
+        return MEMBRES.has(`${params[0]}:${params[1]}`) ? [{ 1: 1 }] : [];
+      }
+      return [];
+    }),
   };
 }
 
-/** Remet le faux dépôt dans son état initial entre deux tests. */
+/** Remet le faux dépôt (et les affectations) dans leur état initial entre deux tests. */
 export function reinitialiser(repo) {
+  MEMBRES.clear();
+  for (const m of MEMBRES_PAR_DEFAUT) MEMBRES.add(m);
   const neuf = fauxChantierRepo();
-  for (const cle of Object.keys(neuf)) repo[cle].mockReset().mockImplementation(neuf[cle].getMockImplementation());
+  for (const cle of Object.keys(neuf)) {
+    if (repo[cle]) repo[cle].mockReset().mockImplementation(neuf[cle].getMockImplementation());
+  }
 }

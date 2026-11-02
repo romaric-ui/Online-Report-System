@@ -6,6 +6,7 @@ import { generateChantierExport, AVAILABLE_MODULES } from '../../../../lib/expor
 import { chantierRepo } from '../../../../lib/repositories/chantier.repository.js';
 import { jourLocal } from '../../../../lib/dates.js';
 import { aLeDroit, DROIT_MODULE_EXPORT } from '../../../../lib/droits.js';
+import { peutVoirChantier } from '../../../../lib/tenant.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try { return await handler(request, context); }
@@ -25,10 +26,10 @@ async function handleGET(request) {
     throw new ValidationError('chantier_id requis');
   }
 
-  // Le chantier doit appartenir à l'entreprise du compte : même réponse s'il n'existe pas,
-  // pour ne pas révéler les chantiers des autres entreprises
+  // Le chantier doit appartenir à l'entreprise du compte (et être affecté à un chef de chantier) :
+  // même réponse s'il n'existe pas, pour ne pas révéler les chantiers des autres
   const chantier = await chantierRepo.findOneBy('id_chantier = ?', [chantierId]);
-  if (!chantier || parseInt(chantier.id_entreprise, 10) !== parseInt(session.user.entrepriseId, 10)) {
+  if (!(await peutVoirChantier(chantier, session))) {
     throw new NotFoundError('Chantier introuvable');
   }
 

@@ -4,7 +4,7 @@ import { authOptions } from '../../../auth/[...nextauth]/options';
 import { enregistrerFichier, supprimerFichier, nomUnique } from '../../../../../../lib/fichiers.js';
 import { documentRepo } from '../../../../../../lib/repositories/document.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { valeurEnum } from '../../../../../../lib/enums.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
@@ -47,9 +47,9 @@ async function handleGET(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);
   const page      = Math.max(parseInt(searchParams.get('page')  || '1',  10), 1);
@@ -68,10 +68,10 @@ async function handlePOST(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const formData  = await request.formData();
   const file      = formData.get('file');
@@ -123,10 +123,10 @@ async function handleDELETE(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);
   const idDoc = parseInt(searchParams.get('id_document'), 10);

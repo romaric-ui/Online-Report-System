@@ -1,0 +1,96 @@
+import { getServerSession } from 'next-auth';
+import { authOptions } from '../../../auth/[...nextauth]/options';
+import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
+import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
+import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
+import { DROITS, aLeDroit, ROLES_LIMITES_AUX_CHANTIERS } from '../../../../../../lib/droits.js';
+import { validateId } from '../../../../../../lib/security.js';
+import { AuthenticationError, ValidationError } from '../../../../../../lib/errors/index.js';
+
+// Chefs de chantier affectés au chantier (table ChantierMembre). Seuls eux, parmi les chefs,
+// voient et gèrent ce chantier ; l'admin de l'entreprise les affecte et les retire.
+
+async function contexte(request, params) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
+  const entrepriseId = parseInt(requireTenant(session), 10);
+  const chantierId = await parseChantierId(params);
+  return { session, entrepriseId, chantierId };
+}
+
+function idUtilisateur(valeur) {
+  const v = validateId(valeur, 'ID utilisateur');
+  if (!v.isValid) throw new ValidationError(v.error);
+  return v.value;
+}
+
+async function handleGET(request, { params }) {
+  const { session, entrepriseId, chantierId } = await contexte(request, params);
+  await verifyChantierAcces(chantierId, session);
+
+  const affectes = await chantierRepo.raw(
+    `SELECT u.id_utilisateur, u.nom, u.prenom, u.email
+     FROM ChantierMembre cm
+     JOIN Utilisateur u ON u.id_utilisateur = cm.id_utilisateur
+     WHERE cm.id_chantier = ? AND u.id_entreprise = ? AND u.id_role_entreprise IN (?)
+     ORDER BY u.nom, u.prenom`,
+    [chantierId, entrepriseId, ROLES_LIMITES_AUX_CHANTIERS]
+  );
+
+  // Chefs que l'admin peut encore affecter
+  let disponibles = [];
+  if (aLeDroit(session.user.roleEntreprise, 'gererEntreprise')) {
+    disponibles = await chantierRepo.raw(
+      `SELECT u.id_utilisateur, u.nom, u.prenom, u.email
+       FROM Utilisateur u
+       WHERE u.id_entreprise = ? AND u.id_role_entreprise IN (?) AND u.statut != 'bloque'
+         AND u.id_utilisateur NOT IN (SELECT id_utilisateur FROM ChantierMembre WHERE id_chantier = ?)
+       ORDER BY u.nom, u.prenom`,
+      [entrepriseId, ROLES_LIMITES_AUX_CHANTIERS, chantierId]
+    );
+  }
+
+  return successResponse({ affectes, disponibles });
+}
+
+async function handlePOST(request, { params }) {
+  const { session, entrepriseId, chantierId } = await contexte(request, params);
+  requireRole(session, DROITS.gererEntreprise);
+  await verifyChantierAcces(chantierId, session);
+
+  const body = await request.json();
+  const cible = idUtilisateur(body.id_utilisateur);
+
+  // Le compte doit être un chef de chantier actif de la même entreprise
+  const [chef] = await chantierRepo.raw(
+    `SELECT id_utilisateur FROM Utilisateur
+     WHERE id_utilisateur = ? AND id_entreprise = ? AND id_role_entreprise IN (?) AND statut != 'bloque'
+     LIMIT 1`,
+    [cible, entrepriseId, ROLES_LIMITES_AUX_CHANTIERS]
+  );
+  if (!chef) throw new ValidationError("Ce compte n'est pas un chef de chantier de votre entreprise");
+
+  await chantierRepo.raw(
+    'INSERT IGNORE INTO ChantierMembre (id_chantier, id_utilisateur, affecte_par) VALUES (?, ?, ?)',
+    [chantierId, cible, parseInt(session.user.id, 10)]
+  );
+  return createdResponse({ message: 'Chef de chantier affecté' });
+}
+
+async function handleDELETE(request, { params }) {
+  const { session, chantierId } = await contexte(request, params);
+  requireRole(session, DROITS.gererEntreprise);
+  await verifyChantierAcces(chantierId, session);
+
+  const { searchParams } = new URL(request.url);
+  const cible = idUtilisateur(searchParams.get('id_utilisateur'));
+  await chantierRepo.raw(
+    'DELETE FROM ChantierMembre WHERE id_chantier = ? AND id_utilisateur = ?',
+    [chantierId, cible]
+  );
+  return successResponse({ message: 'Chef de chantier retiré' });
+}
+
+export const GET = apiHandler(handleGET);
+export const POST = apiHandler(handlePOST);
+export const DELETE = apiHandler(handleDELETE);

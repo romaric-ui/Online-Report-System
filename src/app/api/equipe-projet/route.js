@@ -122,6 +122,11 @@ async function handleDELETE(request) {
     'UPDATE Utilisateur SET id_entreprise = NULL, id_role_entreprise = NULL WHERE id_utilisateur = ?',
     [targetUserId]
   );
+  // Ses affectations aux chantiers de l'entreprise ne doivent pas le suivre s'il revient plus tard
+  await db.query(
+    'DELETE cm FROM ChantierMembre cm JOIN Chantier c ON c.id_chantier = cm.id_chantier WHERE cm.id_utilisateur = ? AND c.id_entreprise = ?',
+    [targetUserId, eid]
+  );
 
   return successResponse({ message: 'Membre retiré de l\'entreprise' });
 }

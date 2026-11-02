@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { journalRepo } from '../../../../../../lib/repositories/journal.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError } from '../../../../../../lib/errors/index.js';
 import { jourLocal } from '../../../../../../lib/dates.js';
@@ -21,9 +21,9 @@ async function handleGET(request, { params }) {
     throw new AuthenticationError('Non authentifié');
   }
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);
   const page = parseInt(searchParams.get('page') || '1', 10);
@@ -39,10 +39,10 @@ async function handlePOST(request, { params }) {
     throw new AuthenticationError('Non authentifié');
   }
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
   const {

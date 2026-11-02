@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
-import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../lib/tenant.js';
 import { valeurEnum } from '../../../../../lib/enums.js';
 import { DROITS } from '../../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../../lib/errors/index.js';
@@ -21,9 +21,9 @@ async function handleGET(request, { params }) {
     throw new AuthenticationError('Non authentifié');
   }
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
   const chantierWithStats = await chantierRepo.findWithStats(chantierId);
 
   return successResponse(chantierWithStats);
@@ -35,10 +35,10 @@ async function handlePUT(request, { params }) {
     throw new AuthenticationError('Non authentifié');
   }
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
   const sanitizedData = {};
@@ -70,10 +70,10 @@ async function handleDELETE(request, { params }) {
     throw new AuthenticationError('Non authentifié');
   }
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.supprimerChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
   await chantierRepo.delete(chantierId);
 
   return successResponse({ message: 'Chantier supprimé avec succès' });

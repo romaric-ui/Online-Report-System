@@ -5,6 +5,7 @@ import { UserPlus, UserMinus, Users } from 'lucide-react';
 import Modal from '../../../components/Modal';
 import { Alerte, Champ, Chargement, EnTetePage, EtatVide, dateSaisie, useDroits } from '../../../components/app/AppKit';
 import FormulaireOuvrier from '../../../components/ressources/FormulaireOuvrier';
+import ChefsChantier from '../../../components/chantier/ChefsChantier';
 
 const aujourdhui = () => dateSaisie(new Date());
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -121,6 +122,8 @@ export default function ChantierEquipePage({ params: paramsPromise }) {
         description={`${equipe.length} ouvrier${equipe.length > 1 ? 's' : ''} affecté${equipe.length > 1 ? 's' : ''} à ce chantier`}
         actions={boutonAffecter}
       />
+
+      <ChefsChantier chantierId={id} />
 
       {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
 

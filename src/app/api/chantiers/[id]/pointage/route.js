@@ -3,7 +3,7 @@ import { authOptions } from '../../../auth/[...nextauth]/options';
 import { pointageRepo } from '../../../../../../lib/repositories/pointage.repository.js';
 import { ouvrierRepo } from '../../../../../../lib/repositories/ouvrier.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { valeurEnum } from '../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
@@ -29,10 +29,10 @@ async function handleGET(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.pointer);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);
   const date = searchParams.get('date') || todayDate();
@@ -48,7 +48,7 @@ async function handlePOST(request, { params }) {
   const entrepriseId = requireTenant(session);
   requireRole(session, DROITS.pointer);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
   const {

@@ -3,7 +3,7 @@ import { authOptions } from '../../../../../../auth/[...nextauth]/options';
 import { stockSecuriteRepo } from '../../../../../../../../../lib/repositories/stock-securite.repository.js';
 import { connectDB } from '../../../../../../../../../lib/database.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../../../../lib/api-response.js';
-import { requireTenant, requireRole, verifyChantierEntreprise } from '../../../../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces } from '../../../../../../../../../lib/tenant.js';
 import { valeurEnum } from '../../../../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../../../lib/errors/index.js';
@@ -25,8 +25,8 @@ async function resolveParams(params) {
   return { chantierId, stockId };
 }
 
-async function verifyAccess(chantierId, stockId, entrepriseId) {
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+async function verifyAccess(chantierId, stockId, session) {
+  await verifyChantierAcces(chantierId, session);
   const article = await stockSecuriteRepo.findById(stockId);
   if (parseInt(article.id_chantier, 10) !== chantierId) {
     throw new AuthorizationError('Cet article n\'appartient pas à ce chantier');
@@ -38,9 +38,9 @@ async function handleGET(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   const { chantierId, stockId } = await resolveParams(params);
-  await verifyAccess(chantierId, stockId, entrepriseId);
+  await verifyAccess(chantierId, stockId, session);
 
   const db = await connectDB();
   const [rows] = await db.query(
@@ -58,10 +58,10 @@ async function handlePOST(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const { chantierId, stockId } = await resolveParams(params);
-  const article = await verifyAccess(chantierId, stockId, entrepriseId);
+  const article = await verifyAccess(chantierId, stockId, session);
 
   const body = await request.json();
   const { resultat, observations, actions_correctives } = body;

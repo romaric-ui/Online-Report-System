@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
-import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
+import { requireTenant, requireRole, filtreChantiersVisibles } from '../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../lib/droits.js';
 import { AuthenticationError } from '../../../../../lib/errors/index.js';
 import { jourLocal } from '../../../../../lib/dates.js';
@@ -23,6 +23,10 @@ async function handleGET() {
   // Rapport de gestion (budget, dépenses) : pas pour l'ouvrier
   requireRole(session, DROITS.suivreBudget);
   const eid = parseInt(entrepriseId, 10);
+  // Chef de chantier : ses chantiers seulement
+  const visiblesC = filtreChantiersVisibles(session, 'c.id_chantier');
+  const visibles = filtreChantiersVisibles(session);
+  const visiblesCh = filtreChantiersVisibles(session, 'ch.id_chantier');
 
   // Calcul lundi–dimanche de la semaine en cours
   const now    = new Date();
@@ -64,11 +68,11 @@ async function handleGET() {
          SELECT i.id_chantier, COUNT(*) AS nb_incidents
          FROM IncidentSecurite i
          JOIN Chantier ch ON i.id_chantier = ch.id_chantier
-         WHERE ch.id_entreprise = ?
+         WHERE ch.id_entreprise = ?${visiblesCh}
            AND i.created_at >= ? AND i.created_at <= ?
          GROUP BY i.id_chantier
        ) inc ON c.id_chantier = inc.id_chantier
-       WHERE c.id_entreprise = ?`,
+       WHERE c.id_entreprise = ?${visiblesC}`,
       [eid, lundiStr, dimancheStr, eid]
     ),
 
@@ -85,7 +89,7 @@ async function handleGET() {
          SELECT id_chantier, MAX(created_at) AS derniere_activite
          FROM JournalChantier GROUP BY id_chantier
        ) j ON c.id_chantier = j.id_chantier
-       WHERE c.id_entreprise = ?
+       WHERE c.id_entreprise = ?${visiblesC}
          AND c.statut NOT IN ('annule','termine')
        GROUP BY c.id_chantier, c.nom, c.reference, c.statut, c.progression,
                 c.date_fin_prevue, c.budget_prevu, j.derniere_activite
@@ -98,7 +102,7 @@ async function handleGET() {
       `SELECT id_chantier, nom, date_fin_prevue,
          DATEDIFF(CURDATE(), date_fin_prevue) AS jours_retard
        FROM Chantier
-       WHERE id_entreprise = ? AND date_fin_prevue < CURDATE()
+       WHERE id_entreprise = ?${visibles} AND date_fin_prevue < CURDATE()
          AND statut NOT IN ('termine','annule')
        ORDER BY jours_retard DESC LIMIT 5`,
       [eid]
@@ -111,7 +115,7 @@ async function handleGET() {
          ROUND(COALESCE(SUM(d.montant), 0) / NULLIF(c.budget_prevu, 0) * 100, 1) AS pct
        FROM Chantier c
        LEFT JOIN Depense d ON c.id_chantier = d.id_chantier AND d.statut = 'validee'
-       WHERE c.id_entreprise = ? AND c.budget_prevu > 0
+       WHERE c.id_entreprise = ?${visiblesC} AND c.budget_prevu > 0
          AND c.statut NOT IN ('termine','annule')
        GROUP BY c.id_chantier, c.nom, c.budget_prevu
        HAVING pct >= 90
@@ -125,7 +129,7 @@ async function handleGET() {
          c.id_chantier, c.nom AS chantier_nom
        FROM IncidentSecurite i
        JOIN Chantier c ON i.id_chantier = c.id_chantier
-       WHERE c.id_entreprise = ? AND i.statut != 'clos'
+       WHERE c.id_entreprise = ?${visiblesC} AND i.statut != 'clos'
        ORDER BY FIELD(i.gravite,'tres_grave','grave','moyen','mineur') LIMIT 10`,
       [eid]
     ),

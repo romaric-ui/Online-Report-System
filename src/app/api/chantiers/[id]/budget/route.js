@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { budgetRepo } from '../../../../../../lib/repositories/budget.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { checkFeature } from '../../../../../../lib/plan-guard.js';
@@ -15,7 +15,7 @@ async function handleGET(request, { params }) {
   requireRole(session, DROITS.suivreBudget);
   await checkFeature(entrepriseId, 'budget');
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const synthese = await budgetRepo.getSynthese(chantierId);
   return successResponse(synthese);
@@ -25,10 +25,10 @@ async function handlePOST(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererBudget);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
   const { budget_total, devise } = body;
@@ -53,10 +53,10 @@ async function handlePUT(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererBudget);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
   const { budget_total, devise } = body;

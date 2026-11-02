@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../../../auth/[...nextauth]/options';
 import { incidentRepo } from '../../../../../../../../lib/repositories/incident.repository.js';
 import { successResponse, errorResponse } from '../../../../../../../../lib/api-response.js';
-import { requireTenant, requireRole, verifyChantierEntreprise } from '../../../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces } from '../../../../../../../../lib/tenant.js';
 import { valeurEnum } from '../../../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../../../lib/errors/index.js';
@@ -28,9 +28,9 @@ async function handleGET(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   const { chantierId, incidentId } = await parseParams(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const incident = await incidentRepo.findById(incidentId);
   if (parseInt(incident.id_chantier, 10) !== chantierId) {
@@ -44,10 +44,10 @@ async function handlePUT(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const { chantierId, incidentId } = await parseParams(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const incident = await incidentRepo.findById(incidentId);
   if (parseInt(incident.id_chantier, 10) !== chantierId) {

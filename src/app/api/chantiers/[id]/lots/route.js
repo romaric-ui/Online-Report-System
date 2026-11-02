@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { BaseRepository } from '../../../../../../lib/repositories/base.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../../../lib/errors/index.js';
 
@@ -22,9 +22,9 @@ async function handleGET(request, { params }) {
     throw new AuthenticationError('Non authentifié');
   }
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const lots = await lotRepo.findAll({ where: 'id_chantier = ?', params: [chantierId] });
   return successResponse(lots);
@@ -36,10 +36,10 @@ async function handlePOST(request, { params }) {
     throw new AuthenticationError('Non authentifié');
   }
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
   const { nom, description, ordre } = body;

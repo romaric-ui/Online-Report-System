@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { ouvrierRepo } from '../../../../../../lib/repositories/ouvrier.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS, masquerTauxHoraire } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { checkFeature } from '../../../../../../lib/plan-guard.js';
@@ -15,7 +15,7 @@ async function handleGET(request, { params }) {
   const entrepriseId = requireTenant(session);
   await checkFeature(entrepriseId, 'equipes');
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const ouvriers = await ouvrierRepo.findByChantier(chantierId);
   return successResponse(masquerTauxHoraire(session.user.roleEntreprise, ouvriers));
@@ -28,7 +28,7 @@ async function handlePOST(request, { params }) {
   const entrepriseId = requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
   const { id_ouvrier, date_debut, role_chantier } = body;
@@ -57,10 +57,10 @@ async function handleDELETE(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);
   const idAffectation = parseInt(searchParams.get('id_affectation'), 10);

@@ -3,7 +3,7 @@ import { authOptions } from '../../../auth/[...nextauth]/options';
 import { tacheRepo } from '../../../../../../lib/repositories/tache.repository.js';
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { valeurEnum } from '../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
@@ -35,9 +35,9 @@ async function handleGET(request, { params }) {
     throw new AuthenticationError('Non authentifié');
   }
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);
   const statut = searchParams.get('statut') || undefined;
@@ -56,7 +56,7 @@ async function handlePOST(request, { params }) {
   const entrepriseId = requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
   const {
@@ -112,7 +112,7 @@ async function handlePUT(request, { params }) {
   const entrepriseId = requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
   const { id_tache } = body;
@@ -171,10 +171,10 @@ async function handleDELETE(request, { params }) {
     throw new AuthenticationError('Non authentifié');
   }
 
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
 
   const { id_tache } = await request.json();
   if (!id_tache) {

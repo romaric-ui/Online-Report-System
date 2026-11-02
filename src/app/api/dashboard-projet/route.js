@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../lib/repositories/chantier.repository.js';
 import { successResponse, errorResponse } from '../../../../lib/api-response.js';
-import { requireTenant } from '../../../../lib/tenant.js';
+import { requireTenant, filtreChantiersVisibles } from '../../../../lib/tenant.js';
 import { aLeDroit } from '../../../../lib/droits.js';
 import { AuthenticationError } from '../../../../lib/errors/index.js';
 
@@ -22,6 +22,9 @@ async function handleGET() {
   const eid = parseInt(entrepriseId, 10);
   // Budget et dépenses : seulement pour les rôles qui suivent le budget (pas l'ouvrier)
   const voitBudget = aLeDroit(session.user.roleEntreprise, 'suivreBudget');
+  // Chef de chantier : chiffres et alertes de ses chantiers seulement (ouvriers et matériel restent ceux de l'entreprise)
+  const visiblesC = filtreChantiersVisibles(session, 'c.id_chantier');
+  const visibles = filtreChantiersVisibles(session);
 
   // ── 1. KPIs ──────────────────────────────────────────────────────────────
 
@@ -42,7 +45,7 @@ async function handleGET() {
         SUM(statut = 'en_cours') AS en_cours,
         SUM(statut = 'termine')  AS termines,
         SUM(date_fin_prevue < CURDATE() AND statut NOT IN ('termine','annule')) AS en_retard
-       FROM Chantier WHERE id_entreprise = ?`,
+       FROM Chantier WHERE id_entreprise = ?${visibles}`,
       [eid]
     ),
     // Budget
@@ -56,7 +59,7 @@ async function handleGET() {
          FROM Depense WHERE statut = 'validee'
          GROUP BY id_chantier
        ) d ON c.id_chantier = d.id_chantier
-       WHERE c.id_entreprise = ?`,
+       WHERE c.id_entreprise = ?${visiblesC}`,
       [eid]
     ),
     // Ouvriers actifs
@@ -69,7 +72,7 @@ async function handleGET() {
       `SELECT COUNT(DISTINCT p.id_ouvrier) AS nb
        FROM Pointage p
        JOIN Chantier c ON p.id_chantier = c.id_chantier
-       WHERE c.id_entreprise = ? AND p.date_pointage = CURDATE() AND p.statut = 'present'`,
+       WHERE c.id_entreprise = ?${visiblesC} AND p.date_pointage = CURDATE() AND p.statut = 'present'`,
       [eid]
     ),
     // Ouvriers affectés à des chantiers actifs (pour taux présence)
@@ -77,7 +80,7 @@ async function handleGET() {
       `SELECT COUNT(DISTINCT a.id_ouvrier) AS nb
        FROM AffectationChantier a
        JOIN Chantier c ON a.id_chantier = c.id_chantier
-       WHERE c.id_entreprise = ? AND c.statut = 'en_cours'
+       WHERE c.id_entreprise = ?${visiblesC} AND c.statut = 'en_cours'
          AND (a.date_fin IS NULL OR a.date_fin >= CURDATE())`,
       [eid]
     ),
@@ -86,7 +89,7 @@ async function handleGET() {
       `SELECT COUNT(*) AS nb
        FROM IncidentSecurite i
        JOIN Chantier c ON i.id_chantier = c.id_chantier
-       WHERE c.id_entreprise = ? AND i.statut != 'clos'`,
+       WHERE c.id_entreprise = ?${visiblesC} AND i.statut != 'clos'`,
       [eid]
     ),
     // Score HSE moyen (mois en cours)
@@ -94,7 +97,7 @@ async function handleGET() {
       `SELECT AVG(cl.score) AS score_moyen
        FROM ChecklistSecurite cl
        JOIN Chantier c ON cl.id_chantier = c.id_chantier
-       WHERE c.id_entreprise = ?
+       WHERE c.id_entreprise = ?${visiblesC}
          AND cl.score IS NOT NULL
          AND MONTH(cl.date_checklist) = MONTH(CURDATE())
          AND YEAR(cl.date_checklist) = YEAR(CURDATE())`,
@@ -163,7 +166,7 @@ async function handleGET() {
        SELECT id_chantier, MAX(date_journal) AS dernier_journal_date
        FROM JournalChantier GROUP BY id_chantier
      ) j ON c.id_chantier = j.id_chantier
-     WHERE c.id_entreprise = ?
+     WHERE c.id_entreprise = ?${visiblesC}
      ORDER BY
        FIELD(c.statut,'en_cours','planifie','en_pause','termine','annule'),
        c.created_at DESC`,
@@ -186,7 +189,7 @@ async function handleGET() {
       `SELECT id_chantier, nom, date_fin_prevue,
          DATEDIFF(CURDATE(), date_fin_prevue) AS jours_retard
        FROM Chantier
-       WHERE id_entreprise = ? AND date_fin_prevue < CURDATE()
+       WHERE id_entreprise = ?${visibles} AND date_fin_prevue < CURDATE()
          AND statut NOT IN ('termine','annule')
        ORDER BY jours_retard DESC LIMIT 5`,
       [eid]
@@ -198,7 +201,7 @@ async function handleGET() {
          ROUND(COALESCE(SUM(d.montant),0) / NULLIF(c.budget_prevu,0) * 100, 1) AS pct
        FROM Chantier c
        LEFT JOIN Depense d ON c.id_chantier = d.id_chantier AND d.statut = 'validee'
-       WHERE c.id_entreprise = ? AND c.budget_prevu > 0
+       WHERE c.id_entreprise = ?${visiblesC} AND c.budget_prevu > 0
          AND c.statut NOT IN ('termine','annule')
        GROUP BY c.id_chantier, c.nom, c.budget_prevu
        HAVING pct >= 90
@@ -211,7 +214,7 @@ async function handleGET() {
          DATEDIFF(CURDATE(), t.date_fin_prevue) AS jours_retard
        FROM Tache t
        JOIN Chantier c ON t.id_chantier = c.id_chantier
-       WHERE c.id_entreprise = ? AND t.date_fin_prevue < CURDATE()
+       WHERE c.id_entreprise = ?${visiblesC} AND t.date_fin_prevue < CURDATE()
          AND t.statut != 'termine'
        ORDER BY jours_retard DESC LIMIT 5`,
       [eid]
@@ -235,7 +238,7 @@ async function handleGET() {
          DATEDIFF(CURDATE(), i.created_at) AS jours
        FROM IncidentSecurite i
        JOIN Chantier c ON i.id_chantier = c.id_chantier
-       WHERE c.id_entreprise = ? AND i.statut != 'clos'
+       WHERE c.id_entreprise = ?${visiblesC} AND i.statut != 'clos'
        ORDER BY FIELD(i.gravite,'tres_grave','grave','moyen','mineur'),
                 i.created_at DESC LIMIT 5`,
       [eid]
@@ -245,7 +248,7 @@ async function handleGET() {
       `SELECT COUNT(*) AS nb, COALESCE(SUM(d.montant),0) AS montant_total
        FROM Depense d
        JOIN Chantier c ON d.id_chantier = c.id_chantier
-       WHERE c.id_entreprise = ? AND d.statut = 'en_attente'`,
+       WHERE c.id_entreprise = ?${visiblesC} AND d.statut = 'en_attente'`,
       [eid]
     ),
     // Checklists non conformes (7 derniers jours)
@@ -253,7 +256,7 @@ async function handleGET() {
       `SELECT cl.id_checklist, cl.date_checklist, c.id_chantier, c.nom AS chantier_nom
        FROM ChecklistSecurite cl
        JOIN Chantier c ON cl.id_chantier = c.id_chantier
-       WHERE c.id_entreprise = ? AND cl.statut = 'non_conforme'
+       WHERE c.id_entreprise = ?${visiblesC} AND cl.statut = 'non_conforme'
          AND cl.date_checklist >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
        ORDER BY cl.date_checklist DESC LIMIT 5`,
       [eid]
@@ -335,7 +338,7 @@ async function handleGET() {
       FROM JournalChantier jc
       JOIN Chantier c ON jc.id_chantier = c.id_chantier
       JOIN Utilisateur u ON jc.redige_par = u.id_utilisateur
-      WHERE c.id_entreprise = ?)
+      WHERE c.id_entreprise = ?${visiblesC})
     UNION ALL
     (SELECT 'photo' AS type, p.id_chantier, c.nom AS chantier_nom,
         p.created_at AS date_action,
@@ -344,7 +347,7 @@ async function handleGET() {
       FROM PhotoChantier p
       JOIN Chantier c ON p.id_chantier = c.id_chantier
       LEFT JOIN Utilisateur u ON p.prise_par = u.id_utilisateur
-      WHERE c.id_entreprise = ?)
+      WHERE c.id_entreprise = ?${visiblesC})
     UNION ALL
     (SELECT 'incident' AS type, i.id_chantier, c.nom AS chantier_nom,
         i.created_at AS date_action,
@@ -353,7 +356,7 @@ async function handleGET() {
       FROM IncidentSecurite i
       JOIN Chantier c ON i.id_chantier = c.id_chantier
       JOIN Utilisateur u ON i.declare_par = u.id_utilisateur
-      WHERE c.id_entreprise = ?)
+      WHERE c.id_entreprise = ?${visiblesC})
     ORDER BY date_action DESC
     LIMIT 10`,
     [eid, eid, eid]
@@ -367,7 +370,7 @@ async function handleGET() {
         COALESCE(SUM(d.montant), 0)           AS total
      FROM Depense d
      JOIN Chantier c ON d.id_chantier = c.id_chantier
-     WHERE c.id_entreprise = ?
+     WHERE c.id_entreprise = ?${visiblesC}
        AND d.statut = 'validee'
        AND d.date_depense >= DATE_SUB(CURDATE(), INTERVAL 6 MONTH)
      GROUP BY DATE_FORMAT(d.date_depense, '%Y-%m'), DATE_FORMAT(d.date_depense, '%b %Y')

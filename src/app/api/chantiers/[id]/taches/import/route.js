@@ -2,7 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../../auth/[...nextauth]/options';
 import { errorResponse, successResponse } from '../../../../../../../lib/api-response.js';
 import { AuthenticationError, ValidationError } from '../../../../../../../lib/errors/index.js';
-import { requireTenant, requireRole, verifyChantierEntreprise, parseChantierId } from '../../../../../../../lib/tenant.js';
+import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../../lib/droits.js';
 import { generateImportTemplate, parseImportFile, importTaches } from '../../../../../../../lib/import-taches-service.js';
 
@@ -15,11 +15,11 @@ const apiHandler = (handler) => async (request, context) => {
 async function authorizeChantier(params) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
-  const entrepriseId = requireTenant(session);
+  requireTenant(session);
 
   const chantierId = await parseChantierId(params);
 
-  await verifyChantierEntreprise(chantierId, entrepriseId);
+  await verifyChantierAcces(chantierId, session);
   return { session, chantierId };
 }
 
