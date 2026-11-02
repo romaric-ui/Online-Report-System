@@ -129,9 +129,12 @@ export default function AdminUsersPage() {
 
   const actionsLigne = (u) => {
     if (u.id_utilisateur === monId) return <Etiquette>Vous</Etiquette>;
+    const voir = <BoutonIcone label={`Voir ${nomComplet(u)}`} onClick={() => setFiche(u)}><Eye className="w-4 h-4" /></BoutonIcone>;
+    // Un autre administrateur ne se bloque ni ne se supprime depuis le back-office (refusé par l'API)
+    if (u.role === 'admin') return <div className="flex items-center gap-1.5">{voir}</div>;
     return (
       <div className="flex items-center gap-1.5">
-        <BoutonIcone label={`Voir ${nomComplet(u)}`} onClick={() => setFiche(u)}><Eye className="w-4 h-4" /></BoutonIcone>
+        {voir}
         {u.status === 'blocked' ? (
           <BoutonIcone label={`Débloquer ${nomComplet(u)}`} onClick={() => demander('unblock', u)}><CheckCircle className="w-4 h-4" /></BoutonIcone>
         ) : (
@@ -303,7 +306,7 @@ export default function AdminUsersPage() {
               <Info label="Inscrit le">{fmtDate(fiche.date_creation)}</Info>
               <Info label="Dernière connexion">{fiche.derniere_connexion ? fmtDateHeure(fiche.derniere_connexion) : 'Jamais'}</Info>
             </dl>
-            {fiche.id_utilisateur === monId ? (
+            {fiche.id_utilisateur === monId || fiche.role === 'admin' ? (
               <div className="flex justify-end pt-2"><button type="button" onClick={() => setFiche(null)} className="btn btn-soft">Fermer</button></div>
             ) : (
             <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-3 pt-2">

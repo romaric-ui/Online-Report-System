@@ -1,8 +1,6 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/options';
 import { notifRepo } from '../../../../../lib/repositories/notification.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
-import { AuthorizationError } from '../../../../../lib/errors/index.js';
+import { requireAdmin } from '../../../../../lib/admin.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -13,10 +11,7 @@ const apiHandler = (handler) => async (request, context) => {
 };
 
 async function handleGET() {
-  const session = await getServerSession(authOptions);
-  if (!session || session.user.role !== 'admin') {
-    throw new AuthorizationError('Non autorisé');
-  }
+  await requireAdmin();
 
   const newUsers = await notifRepo.raw(
     `SELECT COUNT(*) as count FROM Utilisateur WHERE date_creation >= DATE_SUB(NOW(), INTERVAL 24 HOUR)`,

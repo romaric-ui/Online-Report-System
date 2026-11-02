@@ -1,9 +1,8 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/options';
 import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { AuthorizationError, ValidationError, ConflictError } from '../../../../../lib/errors/index.js';
 import { validateEmail, validateName, validateId } from '../../../../../lib/security';
+import { requireAdmin } from '../../../../../lib/admin.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -12,14 +11,6 @@ const apiHandler = (handler) => async (request, context) => {
     return errorResponse(error, request);
   }
 };
-
-async function requireAdmin() {
-  const session = await getServerSession(authOptions);
-  if (!session || session.user.role !== 'admin') {
-    throw new AuthorizationError('Non autorisé');
-  }
-  return session;
-}
 
 async function handleGET() {
   await requireAdmin();
@@ -45,7 +36,7 @@ async function handleGET() {
 }
 
 async function handlePUT(request) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const body = await request.json();
   const { id, nom, prenom, email } = body;
 
@@ -88,33 +79,15 @@ async function handlePUT(request) {
     throw new ValidationError('Aucune donnée à modifier');
   }
 
-  await userRepo.findById(idValidation.value);
+  // Changer l'email d'un autre administrateur permettrait de réinitialiser son mot de passe
+  const cible = await userRepo.findById(idValidation.value);
+  if (cible.id_role === 1 && parseInt(session.user.id, 10) !== idValidation.value) {
+    throw new AuthorizationError('Un autre compte administrateur ne peut pas être modifié depuis le back-office');
+  }
   await userRepo.update(idValidation.value, updates);
 
   return successResponse({ message: 'Utilisateur modifié avec succès' });
 }
 
-async function handleDELETE(request) {
-  const session = await requireAdmin();
-  const { searchParams } = new URL(request.url);
-  const rawId = searchParams.get('id');
-
-  const idValidation = validateId(rawId, 'ID utilisateur');
-  if (!idValidation.isValid) {
-    throw new ValidationError(idValidation.error);
-  }
-
-  if (parseInt(session.user.id, 10) === idValidation.value) {
-    throw new ValidationError('Vous ne pouvez pas supprimer votre propre compte');
-  }
-
-  await userRepo.findById(idValidation.value);
-  await userRepo.raw('DELETE FROM Rapport WHERE id_utilisateur = ?', [idValidation.value]);
-  await userRepo.delete(idValidation.value);
-
-  return successResponse({ message: 'Utilisateur supprimé avec succès' });
-}
-
 export const GET = apiHandler(handleGET);
 export const PUT = apiHandler(handlePUT);
-export const DELETE = apiHandler(handleDELETE);

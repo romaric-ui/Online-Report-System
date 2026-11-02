@@ -1,8 +1,8 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/options';
 import { reportRepo } from '../../../../../lib/repositories/report.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
-import { AuthenticationError, AuthorizationError, ValidationError, NotFoundError } from '../../../../../lib/errors/index.js';
+import { ValidationError, NotFoundError } from '../../../../../lib/errors/index.js';
+import { validateId } from '../../../../../lib/security.js';
+import { requireAdmin } from '../../../../../lib/admin.js';
 import { sendReportDecisionEmail } from '../../../../../lib/email-service.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -13,18 +13,16 @@ const apiHandler = (handler) => async (request, context) => {
   }
 };
 
-function requireAdmin(session) {
-  if (!session) {
-    throw new AuthenticationError('Non authentifié');
-  }
-  if (session.user.role !== 'admin') {
-    throw new AuthorizationError('Accès refusé: rôle admin requis');
-  }
+const LONGUEUR_COMMENTAIRE = 2000;
+
+function idRapport(valeur) {
+  const v = validateId(valeur, 'ID rapport');
+  if (!v.isValid) throw new ValidationError(v.error);
+  return v.value;
 }
 
 async function handleGET(request) {
-  const session = await getServerSession(authOptions);
-  requireAdmin(session);
+  await requireAdmin();
 
   const { searchParams } = new URL(request.url);
   const statut = searchParams.get('statut');
@@ -63,19 +61,22 @@ async function handleGET(request) {
 }
 
 async function handlePUT(request) {
-  const session = await getServerSession(authOptions);
-  requireAdmin(session);
+  const session = await requireAdmin();
 
   const body = await request.json();
-  const { id_rapport, statut, commentaire_admin } = body;
+  const { statut, commentaire_admin } = body;
+  if (String(commentaire_admin || '').length > LONGUEUR_COMMENTAIRE) {
+    throw new ValidationError(`Commentaire limité à ${LONGUEUR_COMMENTAIRE} caractères`);
+  }
 
   if (statut === 'rejete' && !String(commentaire_admin || '').trim()) {
     throw new ValidationError('Un commentaire est requis pour rejeter un rapport');
   }
 
-  if (!id_rapport || !statut) {
-    throw new ValidationError('ID rapport et statut requis');
+  if (!statut) {
+    throw new ValidationError('Statut requis');
   }
+  const id_rapport = idRapport(body.id_rapport);
 
   if (!['valide', 'rejete'].includes(statut)) {
     throw new ValidationError('Statut invalide (valide ou rejete)');
@@ -120,16 +121,10 @@ async function handlePUT(request) {
 }
 
 async function handleDELETE(request) {
-  const session = await getServerSession(authOptions);
-  requireAdmin(session);
+  await requireAdmin();
 
   const { searchParams } = new URL(request.url);
-  const id_rapport = searchParams.get('id');
-  if (!id_rapport) {
-    throw new ValidationError('ID rapport manquant');
-  }
-
-  await reportRepo.delete(id_rapport);
+  await reportRepo.delete(idRapport(searchParams.get('id')));
   return successResponse({ message: 'Rapport supprimé avec succès' });
 }
 

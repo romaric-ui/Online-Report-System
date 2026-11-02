@@ -2,7 +2,9 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { messageRepo } from '../../../../../lib/repositories/message.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../lib/api-response.js';
-import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../lib/errors/index.js';
+import { AuthenticationError, ValidationError, RateLimitError } from '../../../../../lib/errors/index.js';
+import { requireAdmin } from '../../../../../lib/admin.js';
+import { rateLimitCheck, validateId } from '../../../../../lib/security.js';
 import { sendMessageNotificationEmail } from '../../../../../lib/email-service.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -16,12 +18,16 @@ const apiHandler = (handler) => async (request, context) => {
 // Valeurs de l'ENUM Message.statut
 const STATUTS = ['non_lu', 'lu', 'repondu'];
 
-async function requireAdmin() {
-  const session = await getServerSession(authOptions);
-  if (!session || session.user.role !== 'admin') {
-    throw new AuthorizationError('Accès non autorisé');
-  }
-  return session;
+// Message envoyé à l'équipe : chaque envoi prévient l'administrateur par email
+const LONGUEUR_SUJET = 200;
+const LONGUEUR_CONTENU = 5000;
+const ENVOIS_MAX = 5;
+const FENETRE_ENVOIS_MS = 10 * 60 * 1000;
+
+function idMessage(valeur) {
+  const v = validateId(valeur, 'ID message');
+  if (!v.isValid) throw new ValidationError(v.error);
+  return v.value;
 }
 
 async function handleGET(request) {
@@ -34,14 +40,23 @@ async function handleGET(request) {
 
 async function handlePOST(request) {
   const session = await getServerSession(authOptions);
-  if (!session) {
+  // Un compte bloqué garde une session sans identité
+  if (!session?.user?.id) {
     throw new AuthenticationError('Non authentifié');
   }
 
   const body = await request.json();
-  const { sujet, contenu } = body;
+  const sujet = String(body.sujet || '').trim();
+  const contenu = String(body.contenu || '').trim();
   if (!sujet || !contenu) {
     throw new ValidationError('Sujet et contenu requis');
+  }
+  if (sujet.length > LONGUEUR_SUJET || contenu.length > LONGUEUR_CONTENU) {
+    throw new ValidationError(`Sujet limité à ${LONGUEUR_SUJET} caractères, message à ${LONGUEUR_CONTENU}`);
+  }
+  // Chaque message déclenche un email : envois limités par compte
+  if (!(await rateLimitCheck(`message:${session.user.id}`, ENVOIS_MAX, FENETRE_ENVOIS_MS)).allowed) {
+    throw new RateLimitError('Trop de messages envoyés. Réessayez dans quelques minutes.');
   }
 
   const message = await messageRepo.create({
@@ -82,15 +97,16 @@ async function handlePUT(request) {
   const body = await request.json();
   const { id_message, statut } = body;
 
-  if (!id_message || !statut) {
-    throw new ValidationError('ID message et statut requis');
+  if (!statut) {
+    throw new ValidationError('Statut requis');
   }
+  const id = idMessage(id_message);
 
   if (!STATUTS.includes(statut)) {
     throw new ValidationError('Statut invalide');
   }
 
-  await messageRepo.raw('UPDATE Message SET statut = ? WHERE id_message = ?', [statut, id_message]);
+  await messageRepo.raw('UPDATE Message SET statut = ? WHERE id_message = ?', [statut, id]);
 
   return successResponse({ message: 'Message mis à jour avec succès' });
 }
@@ -98,13 +114,7 @@ async function handlePUT(request) {
 async function handleDELETE(request) {
   await requireAdmin();
   const { searchParams } = new URL(request.url);
-  const id_message = searchParams.get('id_message');
-
-  if (!id_message) {
-    throw new ValidationError('ID du message requis');
-  }
-
-  await messageRepo.delete(id_message);
+  await messageRepo.delete(idMessage(searchParams.get('id_message')));
   return successResponse({ message: 'Message supprimé avec succès' });
 }
 

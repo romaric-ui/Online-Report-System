@@ -1,8 +1,7 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/options';
 import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../lib/api-response.js';
-import { AuthorizationError, ValidationError, ConflictError } from '../../../../../lib/errors/index.js';
+import { ValidationError, ConflictError } from '../../../../../lib/errors/index.js';
+import { requireAdmin } from '../../../../../lib/admin.js';
 import { validateEmail, validatePassword, validateName } from '../../../../../lib/security';
 import bcrypt from 'bcryptjs';
 
@@ -13,14 +12,6 @@ const apiHandler = (handler) => async (request, context) => {
     return errorResponse(error, request);
   }
 };
-
-async function requireAdmin() {
-  const session = await getServerSession(authOptions);
-  if (!session || session.user.role !== 'admin') {
-    throw new AuthorizationError('Non autorisé');
-  }
-  return session;
-}
 
 async function handleGET() {
   await requireAdmin();

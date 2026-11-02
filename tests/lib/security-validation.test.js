@@ -53,10 +53,18 @@ describe('validateName', () => {
 describe('validateId', () => {
   it('accepte un entier positif', () => {
     expect(validateId('12').value).toBe(12);
+    expect(validateId(12).value).toBe(12);
+    expect(validateId(' 7 ').value).toBe(7);
   });
 
   it('refuse zéro, négatif ou texte', () => {
     for (const id of [0, '-3', 'abc', undefined]) expect(validateId(id).isValid).toBe(false);
+  });
+
+  it('refuse un nombre suivi d’autre chose, décimal ou hors des entiers sûrs', () => {
+    for (const id of ['12abc', '1 OR 1=1', '3.5', 3.5, '1e3', '99999999999999999999']) {
+      expect(validateId(id).isValid).toBe(false);
+    }
   });
 });
 

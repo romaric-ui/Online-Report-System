@@ -41,7 +41,8 @@ export default function MessageModal({ isOpen, onClose }) {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Erreur lors de l\'envoi du message');
+        // errorResponse renvoie { error: { code, message } }
+        throw new Error(data.error?.message || data.error || 'Erreur lors de l\'envoi du message');
       }
 
       setSuccess(true);

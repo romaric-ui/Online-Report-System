@@ -1,8 +1,7 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../../auth/[...nextauth]/options';
 import { messageRepo } from '../../../../../../lib/repositories/message.repository.js';
 import { successResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { AppError, AuthorizationError, ValidationError, NotFoundError } from '../../../../../../lib/errors/index.js';
+import { AppError, ValidationError, NotFoundError } from '../../../../../../lib/errors/index.js';
+import { requireAdmin } from '../../../../../../lib/admin.js';
 import { createNotification } from '../../../../../../lib/notifications';
 import { validateId } from '../../../../../../lib/security';
 import { sendMessageReplyEmail } from '../../../../../../lib/email-service.js';
@@ -16,10 +15,7 @@ const apiHandler = (handler) => async (request, context) => {
 };
 
 async function handlePOST(request) {
-  const session = await getServerSession(authOptions);
-  if (!session || session.user?.role !== 'admin') {
-    throw new AuthorizationError('Non autorisé');
-  }
+  const session = await requireAdmin();
 
   const { id_message, reponse } = await request.json();
   const idValidation = validateId(id_message, 'ID message');

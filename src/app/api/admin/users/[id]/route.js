@@ -1,9 +1,8 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../../auth/[...nextauth]/options';
 import { userRepo } from '../../../../../../lib/repositories/user.repository.js';
 import { successResponse, errorResponse } from '../../../../../../lib/api-response.js';
-import { AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { ValidationError } from '../../../../../../lib/errors/index.js';
 import { validateId } from '../../../../../../lib/security';
+import { requireAdmin, compteModifiable } from '../../../../../../lib/admin.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -13,59 +12,46 @@ const apiHandler = (handler) => async (request, context) => {
   }
 };
 
-async function requireAdmin() {
-  const session = await getServerSession(authOptions);
-  if (!session || session.user.role !== 'admin') {
-    throw new AuthorizationError('Non autorisé');
-  }
-  return session;
-}
-
-async function handlePUT(request, { params }) {
-  const session = await requireAdmin();
+async function parseId(params) {
   const { id } = await params;
   const idValidation = validateId(id, 'ID utilisateur');
   if (!idValidation.isValid) {
     throw new ValidationError(idValidation.error);
   }
+  return idValidation.value;
+}
 
-  const body = await request.json();
-  const { action } = body;
+async function handlePUT(request, { params }) {
+  const session = await requireAdmin();
+  const id = await parseId(params);
 
+  const { action } = await request.json();
   if (!action || !['block', 'unblock'].includes(action)) {
     throw new ValidationError('Action invalide');
   }
 
-  if (parseInt(session.user.id, 10) === idValidation.value) {
-    throw new ValidationError('Vous ne pouvez pas modifier votre propre compte');
-  }
-
-  await userRepo.findById(idValidation.value);
-
   if (action === 'block') {
-    await userRepo.blockUser(idValidation.value);
+    // Le blocage déconnecte le compte à la relecture suivante de sa session (moins d'une minute)
+    await compteModifiable(session, id, { action: 'bloquer' });
+    await userRepo.blockUser(id);
     return successResponse({ message: 'Utilisateur bloqué avec succès' });
   }
 
-  await userRepo.unblockUser(idValidation.value);
+  await userRepo.findById(id);
+  await userRepo.unblockUser(id);
   return successResponse({ message: 'Utilisateur débloqué avec succès' });
 }
 
 async function handleDELETE(request, { params }) {
   const session = await requireAdmin();
-  const { id } = await params;
-  const idValidation = validateId(id, 'ID utilisateur');
-  if (!idValidation.isValid) {
-    throw new ValidationError(idValidation.error);
-  }
+  const id = await parseId(params);
 
-  if (parseInt(session.user.id, 10) === idValidation.value) {
-    throw new ValidationError('Vous ne pouvez pas supprimer votre propre compte');
-  }
-
-  await userRepo.findById(idValidation.value);
-  await userRepo.raw('DELETE FROM Rapport WHERE id_utilisateur = ?', [idValidation.value]);
-  await userRepo.delete(idValidation.value);
+  await compteModifiable(session, id, { action: 'supprimer' });
+  // Rapports supprimés avec le compte, ou rien ne l'est
+  await userRepo.transaction(async (conn) => {
+    await conn.query('DELETE FROM Rapport WHERE id_utilisateur = ?', [id]);
+    await conn.query('DELETE FROM Utilisateur WHERE id_utilisateur = ?', [id]);
+  });
 
   return successResponse({ message: 'Utilisateur supprimé avec succès' });
 }

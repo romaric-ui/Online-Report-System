@@ -1,10 +1,8 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '../../auth/[...nextauth]/options';
 import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { reportRepo } from '../../../../../lib/repositories/report.repository.js';
 import { messageRepo } from '../../../../../lib/repositories/message.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
-import { AuthenticationError, AuthorizationError } from '../../../../../lib/errors/index.js';
+import { requireAdmin } from '../../../../../lib/admin.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -16,13 +14,7 @@ const apiHandler = (handler) => async (request, context) => {
 };
 
 async function handleGET() {
-  const session = await getServerSession(authOptions);
-  if (!session) {
-    throw new AuthenticationError('Non authentifié');
-  }
-  if (session.user.role !== 'admin') {
-    throw new AuthorizationError('Accès non autorisé');
-  }
+  await requireAdmin();
 
   const usersCount = await userRepo.count();
   const newUsersCountRows = await userRepo.raw(
