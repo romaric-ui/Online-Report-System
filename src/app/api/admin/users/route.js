@@ -3,6 +3,7 @@ import { successResponse, errorResponse } from '../../../../../lib/api-response.
 import { AuthorizationError, ValidationError, ConflictError } from '../../../../../lib/errors/index.js';
 import { validateEmail, validateName, validateId } from '../../../../../lib/security';
 import { requireAdmin } from '../../../../../lib/admin.js';
+import { journaliser } from '../../../../../lib/journal-securite.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -85,6 +86,10 @@ async function handlePUT(request) {
     throw new AuthorizationError('Un autre compte administrateur ne peut pas être modifié depuis le back-office');
   }
   await userRepo.update(idValidation.value, updates);
+  // Champs modifiés seulement, sans leur valeur (pas d'email dans le journal)
+  await journaliser('compte_modifie_admin', {
+    session, request, cibleId: idValidation.value, detail: Object.keys(updates).join(', '),
+  });
 
   return successResponse({ message: 'Utilisateur modifié avec succès' });
 }

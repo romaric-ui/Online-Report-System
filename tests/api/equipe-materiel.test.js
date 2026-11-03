@@ -57,7 +57,7 @@ describe('Équipe du chantier', () => {
   it.each([3, 4])('403 pour le rôle %i, rien n’est inséré', async (role) => {
     connecte(role);
     expect((await lire(await affecter({ id_ouvrier: 1, date_debut: '2026-10-01' }))).statut).toBe(403);
-    expect(conn.trouver('INSERT')).toHaveLength(0);
+    expect(conn.metier('INSERT')).toHaveLength(0);
   });
 
   it('201 pour le chef de chantier (rôle 2)', async () => {
@@ -69,7 +69,7 @@ describe('Équipe du chantier', () => {
   it('403 pour un ouvrier d’une autre entreprise', async () => {
     connecte(1);
     expect((await lire(await affecter({ id_ouvrier: 2, date_debut: '2026-10-01' }))).statut).toBe(403);
-    expect(conn.trouver('INSERT')).toHaveLength(0);
+    expect(conn.metier('INSERT')).toHaveLength(0);
   });
 
   it('403 pour le chantier d’une autre entreprise', async () => {
@@ -86,7 +86,7 @@ describe('Équipe du chantier', () => {
   it('retrait : 403 pour le conducteur de travaux', async () => {
     connecte(3);
     expect((await lire(await retirer(30))).statut).toBe(403);
-    expect(conn.requetes).toHaveLength(0);
+    expect(conn.metier()).toHaveLength(0);
   });
 
   it('consultation ouverte à tout membre', async () => {
@@ -103,7 +103,7 @@ describe('Matériel du chantier', () => {
   it('403 pour l’ouvrier, rien n’est inséré', async () => {
     connecte(4);
     expect((await lire(await sortir({ id_materiel: 1, date_sortie: '2026-10-01' }))).statut).toBe(403);
-    expect(conn.trouver('INSERT')).toHaveLength(0);
+    expect(conn.metier('INSERT')).toHaveLength(0);
   });
 
   it('201 pour le chef de chantier, 403 pour le matériel d’une autre entreprise', async () => {

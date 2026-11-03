@@ -11,7 +11,9 @@ import { AuthorizationError } from '../../lib/errors/index.js';
 const auth = vi.hoisted(() => ({ getServerSession: vi.fn() }));
 const repos = vi.hoisted(() => ({}));
 const stockage = vi.hoisted(() => ({ lireFichier: vi.fn() }));
+const journal = vi.hoisted(() => ({ journaliser: vi.fn() }));
 vi.mock('next-auth', () => auth);
+vi.mock('../../lib/journal-securite.js', () => journal);
 vi.mock('../../src/app/api/auth/[...nextauth]/options.js', () => ({ authOptions: {} }));
 vi.mock('../../lib/plan-guard.js', () => ({ checkPlanLimit: vi.fn(async () => {}), checkFeature: vi.fn(async () => {}) }));
 vi.mock('../../lib/repositories/chantier.repository.js', async () => {
@@ -40,6 +42,7 @@ const membreParDefaut = fauxChantierRepo().raw.getMockImplementation();
 
 beforeEach(() => {
   auth.getServerSession.mockReset();
+  journal.journaliser.mockReset();
   reinitialiser(repos.chantierRepo);
   repos.chantierRepo.raw.mockImplementation(async (sql, params) => {
     if (sql.includes('FROM Utilisateur') && sql.includes('LIMIT 1')) {
@@ -166,14 +169,19 @@ describe('/api/chantiers/[id]/chefs', () => {
     connecte(1);
     expect((await lire(await affecter(20))).statut).toBe(201);
     expect(MEMBRES.has('5:20')).toBe(true);
+    expect(journal.journaliser).toHaveBeenCalledWith('chef_affecte', expect.objectContaining({ cibleId: 20, detail: 'chantier 5' }));
   });
 
-  it('POST : réservé à l’admin de l’entreprise', async () => {
+  it('POST : réservé à l’admin de l’entreprise (refus journalisés)', async () => {
     for (const role of [2, 3, 4]) {
       connecte(role);
       expect((await lire(await affecter(20))).statut, `rôle ${role}`).toBe(403);
     }
     expect(MEMBRES.has('5:20')).toBe(false);
+    await vi.waitFor(() => expect(
+      journal.journaliser.mock.calls.filter(([type]) => type === 'acces_refuse')
+    ).toHaveLength(3));
+    expect(journal.journaliser).not.toHaveBeenCalledWith('chef_affecte', expect.anything());
   });
 
   it('POST : refuse un conducteur, un chef bloqué ou le chef d’une autre entreprise', async () => {
@@ -194,6 +202,7 @@ describe('/api/chantiers/[id]/chefs', () => {
     MEMBRES.add('5:20');
     connecte(1);
     expect((await lire(await retirer(20))).statut).toBe(200);
+    expect(journal.journaliser).toHaveBeenCalledWith('chef_retire', expect.objectContaining({ cibleId: 20 }));
     connecte(2, 20);
     expect((await lire(await chefs.GET(requete('GET'), ctx()))).statut).toBe(403);
   });

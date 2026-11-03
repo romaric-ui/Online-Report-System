@@ -6,7 +6,7 @@ import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { rateLimitCheck, rateLimitReset, getClientIp } from '../../../../../lib/security.js';
 import { SECURITY_CONFIG } from '../../../../../lib/security-config.js';
 import { consommerJetonConnexion } from '../../../../../lib/jeton-connexion.js';
-import { logger } from '../../../../../lib/logger.js';
+import { journaliser } from '../../../../../lib/journal-securite.js';
 
 // Le jeton relit le compte en base au plus une fois par minute :
 // un blocage, un changement de rôle ou d'entreprise s'applique sans reconnexion.
@@ -54,13 +54,13 @@ export const authOptions = {
           const { login } = SECURITY_CONFIG.rateLimits;
           const ip = getClientIp(req?.headers);
           // Échecs journalisés sans l'email ; l'en-tête reçu sert à régler PROXYS_DE_CONFIANCE
-          const echec = (motif) => logger.warn('Connexion refusée', {
-            motif, ip, xff: req?.headers?.['x-forwarded-for'] ?? null,
+          const echec = (motif, userId = null) => journaliser('connexion_echouee', {
+            ip, userId, detail: `${motif} ; x-forwarded-for : ${req?.headers?.['x-forwarded-for'] ?? 'absent'}`,
           });
           const byEmail = await rateLimitCheck(`login:${email}`, login.maxAttempts, login.windowMs);
           const byIp = await rateLimitCheck(`login-ip:${ip}`, login.maxAttemptsPerIp, login.windowMs);
           if (!byEmail.allowed || !byIp.allowed) {
-            echec('limite');
+            await echec('limite');
             throw new Error('RATE_LIMITED');
           }
 
@@ -68,7 +68,7 @@ export const authOptions = {
 
           if (!user?.mot_de_passe) {
             await bcrypt.compare(String(credentials.password), HASH_FACTICE);
-            echec('identifiants');
+            await echec('identifiants');
             return null;
           }
 
@@ -76,13 +76,14 @@ export const authOptions = {
           // on ne révèle pas qu'un compte est bloqué ou non vérifié
           const isValid = await bcrypt.compare(String(credentials.password), user.mot_de_passe);
           if (!isValid) {
-            echec('identifiants');
+            await echec('identifiants', user.id_utilisateur);
             return null;
           }
 
           await rateLimitReset(`login:${email}`);
 
           if (user.statut === 'bloque') {
+            await journaliser('connexion_compte_bloque', { ip, userId: user.id_utilisateur, detail: 'identifiants' });
             throw new Error('ACCOUNT_BLOCKED');
           }
 
@@ -154,10 +155,14 @@ export const authOptions = {
 
           if (existingUser) {
             if (existingUser.statut === 'bloque') {
+              await journaliser('connexion_compte_bloque', { userId: existingUser.id_utilisateur, detail: 'google' });
               // L'accueil lit ?error= pour afficher le message dans la fenêtre de connexion
               return '/?error=ACCOUNT_BLOCKED';
             }
             if (existingUser.id_role === 1) {
+              await journaliser('connexion_echouee', {
+                userId: existingUser.id_utilisateur, detail: 'google refusé pour un compte admin',
+              });
               return false;
             }
             if (!existingUser.provider_id) {
@@ -170,6 +175,11 @@ export const authOptions = {
                  WHERE id_utilisateur = ?`,
                 [user.id, 'google', existingUser.id_utilisateur]
               );
+              await journaliser('compte_google_lie', {
+                userId: existingUser.id_utilisateur,
+                entrepriseId: existingUser.id_entreprise,
+                detail: nonVerifie ? 'compte non vérifié : mot de passe effacé' : null,
+              });
             }
             return true;
           }
@@ -185,7 +195,7 @@ export const authOptions = {
       return true;
     },
 
-    async jwt({ token, user, trigger }) {
+    async jwt({ token, user, account, trigger }) {
       try {
         if (user) {
           // Connexion (identifiants, Google ou jeton) : seul moment où `user` est fourni
@@ -195,6 +205,11 @@ export const authOptions = {
             token.empreinte = empreinteMotDePasse(dbUser.mot_de_passe);
             token.revoked = false;
             await userRepo.updateLastLogin(dbUser.id_utilisateur);
+            await journaliser('connexion_reussie', {
+              userId: dbUser.id_utilisateur,
+              entrepriseId: dbUser.id_entreprise,
+              detail: account?.provider ?? null,
+            });
           }
         } else if (
           token.userId &&

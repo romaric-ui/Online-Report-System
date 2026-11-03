@@ -24,5 +24,7 @@ export function fausseConnexion(reponses = []) {
     requetes,
     /** Requêtes dont le SQL contient `motif`. */
     trouver: (motif) => requetes.filter((q) => q.sql.includes(motif)),
+    /** Mêmes requêtes, sans l'écriture du journal de sécurité (« rien n'est écrit » hors journal). */
+    metier: (motif = '') => requetes.filter((q) => !q.sql.includes('JournalSecurite') && q.sql.includes(motif)),
   };
 }

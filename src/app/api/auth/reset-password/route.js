@@ -4,6 +4,7 @@ import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { checkResetCode } from '../../../../../lib/auth-codes.js';
 import { validateEmail, validatePassword, rateLimitCheck, getClientIp } from '../../../../../lib/security.js';
 import { SECURITY_CONFIG, SECURITY_MESSAGES } from '../../../../../lib/security-config.js';
+import { journaliser } from '../../../../../lib/journal-securite.js';
 
 export async function POST(request) {
   try {
@@ -52,12 +53,13 @@ export async function POST(request) {
         'DELETE FROM PasswordReset WHERE id_utilisateur = ? AND id != ?',
         [id_utilisateur, id]
       );
-      return { ok: true };
+      return { ok: true, userId: id_utilisateur };
     });
 
     if (!result.ok) {
       return Response.json({ success: false, error: result.error }, { status: 400 });
     }
+    await journaliser('mot_de_passe_reinitialise', { request, ip, userId: result.userId });
 
     return Response.json({
       success: true,

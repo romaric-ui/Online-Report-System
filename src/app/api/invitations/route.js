@@ -8,6 +8,7 @@ import { sendInvitationEmail } from '../../../../lib/email-service.js';
 import { AuthenticationError, ValidationError, ConflictError } from '../../../../lib/errors/index.js';
 import { checkPlanLimit } from '../../../../lib/plan-guard.js';
 import { connectDB } from '../../../../lib/database.js';
+import { journaliser } from '../../../../lib/journal-securite.js';
 import crypto from 'crypto';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -109,6 +110,9 @@ async function handlePOST(request) {
 
   // Envoi email (non bloquant)
   sendInvitationEmail(email, entrepriseNom, role.description || role.nom, lien, invitePar).catch(() => {});
+  await journaliser('invitation_envoyee', {
+    session, request, detail: `invitation ${invitation.id_invitation ?? ''}, rôle ${role.nom}`,
+  });
 
   return createdResponse({
     ...invitation,

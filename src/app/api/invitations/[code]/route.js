@@ -3,6 +3,7 @@ import { successResponse, errorResponse } from '../../../../../lib/api-response.
 import { ValidationError, NotFoundError, AuthenticationError, ConflictError } from '../../../../../lib/errors/index.js';
 import { connectDB } from '../../../../../lib/database.js';
 import { validatePassword } from '../../../../../lib/security.js';
+import { journaliser } from '../../../../../lib/journal-securite.js';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import bcrypt from 'bcryptjs';
@@ -60,6 +61,7 @@ async function handlePOST(request, { params }) {
   const db   = await connectDB();
   // Écriture du compte, faite dans la même transaction que la consommation de l'invitation
   let enregistrer;
+  let compteExistant = null; // compte connecté qui accepte (cas 1)
 
   if (body.compte_existant) {
     // ── Cas 1 : utilisateur connecté. Le compte vient de la session, jamais du client ──
@@ -82,6 +84,7 @@ async function handlePOST(request, { params }) {
           : 'Ce compte appartient déjà à une entreprise : demandez à son administrateur de vous en retirer'
       );
     }
+    compteExistant = userId;
     enregistrer = (conn) => conn.query(
       'UPDATE Utilisateur SET id_entreprise = ?, id_role_entreprise = ? WHERE id_utilisateur = ? AND id_entreprise IS NULL',
       [invitation.id_entreprise, invitation.role_attribue, userId]
@@ -119,7 +122,7 @@ async function handlePOST(request, { params }) {
   }
 
   // Une invitation ne sert qu'une fois : deux envois simultanés ne peuvent pas la consommer tous les deux
-  await invitationRepo.transaction(async (conn) => {
+  const userId = await invitationRepo.transaction(async (conn) => {
     const [consommee] = await conn.query(
       `UPDATE InvitationEntreprise SET statut = 'acceptee'
        WHERE id_invitation = ? AND statut = 'en_attente' AND date_expiration > NOW()`,
@@ -128,6 +131,11 @@ async function handlePOST(request, { params }) {
     if (consommee.affectedRows !== 1) throw new ConflictError("Cette invitation n'est plus valable");
     const [ecrit] = await enregistrer(conn);
     if (ecrit.affectedRows !== 1) throw new ConflictError('Ce compte a changé entre-temps : réessayez');
+    return compteExistant ?? ecrit.insertId;
+  });
+  await journaliser('invitation_acceptee', {
+    request, userId, entrepriseId: invitation.id_entreprise,
+    detail: `invitation ${invitation.id_invitation}${compteExistant ? ', compte existant' : ', nouveau compte'}`,
   });
 
   return successResponse({ message: 'Invitation acceptée avec succès' });

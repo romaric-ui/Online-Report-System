@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import { validatePassword, rateLimitCheck } from '../../../../lib/security.js';
 import { SECURITY_CONFIG } from '../../../../lib/security-config.js';
 import { aLeDroit } from '../../../../lib/droits.js';
+import { journaliser } from '../../../../lib/journal-securite.js';
 
 const echec = (error, status = 400) => Response.json({ success: false, error }, { status });
 // Texte saisi : chaîne nettoyée, null si vide ; undefined si le champ n'est pas envoyé (colonne inchangée)
@@ -100,6 +101,7 @@ export async function PUT(request) {
         'UPDATE Utilisateur SET mot_de_passe = ? WHERE id_utilisateur = ?',
         [hashed, userId]
       );
+      await journaliser('mot_de_passe_modifie', { session, request });
 
       return Response.json({ success: true, message: 'Mot de passe modifié avec succès' });
     }

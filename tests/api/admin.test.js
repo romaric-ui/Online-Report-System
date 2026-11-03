@@ -6,7 +6,9 @@ import { NotFoundError } from '../../lib/errors/index.js';
 const auth = vi.hoisted(() => ({ getServerSession: vi.fn() }));
 const limite = vi.hoisted(() => ({ rateLimitCheck: vi.fn() }));
 const repos = vi.hoisted(() => ({}));
+const journal = vi.hoisted(() => ({ journaliser: vi.fn() }));
 vi.mock('next-auth', () => auth);
+vi.mock('../../lib/journal-securite.js', () => journal);
 vi.mock('../../src/app/api/auth/[...nextauth]/options.js', () => ({ authOptions: {} }));
 vi.mock('../../lib/security.js', async (original) => ({ ...(await original()), ...limite }));
 vi.mock('../../lib/email-service.js', () => ({
@@ -49,6 +51,7 @@ let trans;
 beforeEach(() => {
   auth.getServerSession.mockReset().mockResolvedValue(sessionAdmin());
   limite.rateLimitCheck.mockReset().mockResolvedValue({ allowed: true });
+  journal.journaliser.mockReset();
   for (const r of Object.values(repos)) for (const f of Object.values(r)) f.mockReset();
   repos.userRepo.findById.mockImplementation(async (id) => {
     if (!COMPTES[id]) throw new NotFoundError('Utilisateur introuvable');
@@ -86,12 +89,17 @@ describe('Blocage', () => {
     expect((await lire(await bloquer(1))).statut).toBe(400);
     expect((await lire(await bloquer(2))).statut).toBe(403);
     expect(repos.userRepo.blockUser).not.toHaveBeenCalled();
+    // La tentative sur un autre admin est tracée comme accès refusé, pas comme blocage
+    await vi.waitFor(() => expect(journal.journaliser).toHaveBeenCalledWith('acces_refuse', expect.anything()));
+    expect(journal.journaliser).not.toHaveBeenCalledWith('compte_bloque', expect.anything());
   });
 
   it('possible pour le seul admin d’une entreprise (réversible), et déblocage', async () => {
     expect((await lire(await bloquer(30))).statut).toBe(200);
     expect(repos.userRepo.blockUser).toHaveBeenCalledWith(30);
+    expect(journal.journaliser).toHaveBeenCalledWith('compte_bloque', expect.objectContaining({ cibleId: 30 }));
     expect((await lire(await bloquer(30, 'unblock'))).statut).toBe(200);
+    expect(journal.journaliser).toHaveBeenCalledWith('compte_debloque', expect.objectContaining({ cibleId: 30 }));
     expect((await lire(await bloquer(99))).statut).toBe(404);
   });
 });

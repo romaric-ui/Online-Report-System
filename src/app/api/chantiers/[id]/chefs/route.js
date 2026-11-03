@@ -5,6 +5,7 @@ import { apiHandler, successResponse, createdResponse } from '../../../../../../
 import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS, aLeDroit, ROLES_LIMITES_AUX_CHANTIERS } from '../../../../../../lib/droits.js';
 import { validateId } from '../../../../../../lib/security.js';
+import { journaliser } from '../../../../../../lib/journal-securite.js';
 import { AuthenticationError, ValidationError } from '../../../../../../lib/errors/index.js';
 
 // Chefs de chantier affectés au chantier (table ChantierMembre). Seuls eux, parmi les chefs,
@@ -74,6 +75,7 @@ async function handlePOST(request, { params }) {
     'INSERT IGNORE INTO ChantierMembre (id_chantier, id_utilisateur, affecte_par) VALUES (?, ?, ?)',
     [chantierId, cible, parseInt(session.user.id, 10)]
   );
+  await journaliser('chef_affecte', { session, request, cibleId: cible, detail: `chantier ${chantierId}` });
   return createdResponse({ message: 'Chef de chantier affecté' });
 }
 
@@ -88,6 +90,7 @@ async function handleDELETE(request, { params }) {
     'DELETE FROM ChantierMembre WHERE id_chantier = ? AND id_utilisateur = ?',
     [chantierId, cible]
   );
+  await journaliser('chef_retire', { session, request, cibleId: cible, detail: `chantier ${chantierId}` });
   return successResponse({ message: 'Chef de chantier retiré' });
 }
 

@@ -5,6 +5,7 @@ import { requireTenant, requireRole } from '../../../../lib/tenant.js';
 import { DROITS } from '../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../lib/errors/index.js';
 import { connectDB } from '../../../../lib/database.js';
+import { journaliser } from '../../../../lib/journal-securite.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -88,6 +89,9 @@ async function handlePUT(request) {
     'UPDATE Utilisateur SET id_role_entreprise = ? WHERE id_utilisateur = ? AND id_entreprise = ?',
     [newRoleId, targetUserId, eid]
   );
+  await journaliser('role_membre_modifie', {
+    session, request, cibleId: targetUserId, detail: `nouveau rôle : ${roleRows[0].nom}`,
+  });
 
   return successResponse({ message: 'Rôle mis à jour' });
 }
@@ -127,6 +131,7 @@ async function handleDELETE(request) {
     'DELETE cm FROM ChantierMembre cm JOIN Chantier c ON c.id_chantier = cm.id_chantier WHERE cm.id_utilisateur = ? AND c.id_entreprise = ?',
     [targetUserId, eid]
   );
+  await journaliser('membre_retire', { session, request, cibleId: targetUserId });
 
   return successResponse({ message: 'Membre retiré de l\'entreprise' });
 }

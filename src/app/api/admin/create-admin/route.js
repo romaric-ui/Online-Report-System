@@ -2,6 +2,7 @@ import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { successResponse, createdResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { ValidationError, ConflictError } from '../../../../../lib/errors/index.js';
 import { requireAdmin } from '../../../../../lib/admin.js';
+import { journaliser } from '../../../../../lib/journal-securite.js';
 import { validateEmail, validatePassword, validateName } from '../../../../../lib/security';
 import bcrypt from 'bcryptjs';
 
@@ -26,7 +27,7 @@ async function handleGET() {
 }
 
 async function handlePOST(request) {
-  await requireAdmin();
+  const session = await requireAdmin();
   const body = await request.json();
   const { nom, prenom, email, password, role } = body;
 
@@ -76,6 +77,9 @@ async function handlePOST(request) {
   });
 
   const isAdmin = idRole === 1;
+  await journaliser('compte_cree_admin', {
+    session, request, cibleId: createdAdmin.id_utilisateur, detail: isAdmin ? 'administrateur' : 'utilisateur',
+  });
   return createdResponse({
     success: true,
     message: isAdmin ? 'Compte administrateur créé avec succès' : 'Compte utilisateur créé avec succès',

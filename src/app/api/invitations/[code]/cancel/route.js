@@ -4,6 +4,7 @@ import { invitationRepo } from '../../../../../../lib/repositories/invitation.re
 import { successResponse, errorResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../lib/droits.js';
+import { journaliser } from '../../../../../../lib/journal-securite.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 
 const apiHandler = (handler) => async (request, context) => {
@@ -34,6 +35,7 @@ async function handlePUT(request, { params }) {
   }
 
   await invitationRepo.update(invId, { statut: 'annulee' });
+  await journaliser('invitation_annulee', { session, request, detail: `invitation ${invId}` });
   return successResponse({ message: 'Invitation annulée' });
 }
 

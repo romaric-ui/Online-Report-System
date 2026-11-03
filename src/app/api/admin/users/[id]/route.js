@@ -3,6 +3,7 @@ import { successResponse, errorResponse } from '../../../../../../lib/api-respon
 import { ValidationError } from '../../../../../../lib/errors/index.js';
 import { validateId } from '../../../../../../lib/security';
 import { requireAdmin, compteModifiable } from '../../../../../../lib/admin.js';
+import { journaliser } from '../../../../../../lib/journal-securite.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -34,11 +35,13 @@ async function handlePUT(request, { params }) {
     // Le blocage déconnecte le compte à la relecture suivante de sa session (moins d'une minute)
     await compteModifiable(session, id, { action: 'bloquer' });
     await userRepo.blockUser(id);
+    await journaliser('compte_bloque', { session, request, cibleId: id });
     return successResponse({ message: 'Utilisateur bloqué avec succès' });
   }
 
   await userRepo.findById(id);
   await userRepo.unblockUser(id);
+  await journaliser('compte_debloque', { session, request, cibleId: id });
   return successResponse({ message: 'Utilisateur débloqué avec succès' });
 }
 
@@ -52,6 +55,7 @@ async function handleDELETE(request, { params }) {
     await conn.query('DELETE FROM Rapport WHERE id_utilisateur = ?', [id]);
     await conn.query('DELETE FROM Utilisateur WHERE id_utilisateur = ?', [id]);
   });
+  await journaliser('compte_supprime', { session, request, cibleId: id });
 
   return successResponse({ message: 'Utilisateur supprimé avec succès' });
 }
