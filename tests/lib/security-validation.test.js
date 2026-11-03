@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  validateEmail, validatePassword, validateName, validateId, echapperHtml, getClientIp,
+  validateEmail, validatePassword, validateName, validateId, echapperHtml, getClientIp, proxysDeConfiance,
 } from '../../lib/security.js';
 
 describe('validateEmail', () => {
@@ -86,17 +86,39 @@ describe('echapperHtml', () => {
 });
 
 describe('getClientIp', () => {
-  it('lit le premier élément de x-forwarded-for (objet Headers)', () => {
-    const h = new Headers({ 'x-forwarded-for': '41.85.1.2, 10.0.0.1' });
-    expect(getClientIp(h)).toBe('41.85.1.2');
+  afterEach(() => { vi.unstubAllEnvs(); });
+  const xff = (valeur) => new Headers({ 'x-forwarded-for': valeur });
+
+  it('un proxy (défaut) : adresse ajoutée par le proxy, à la fin de l\'en-tête', () => {
+    expect(getClientIp(xff('41.85.1.2'))).toBe('41.85.1.2');
   });
 
-  it('lit un objet simple (requête NextAuth)', () => {
-    expect(getClientIp({ 'x-real-ip': '41.85.1.3' })).toBe('41.85.1.3');
+  it('une fausse IP écrite par le client au début de l\'en-tête est ignorée', () => {
+    expect(getClientIp(xff('1.2.3.4, 41.85.1.2'))).toBe('41.85.1.2');
+    expect(getClientIp(xff('9.9.9.9, 8.8.8.8, 41.85.1.2'))).toBe('41.85.1.2');
   });
 
-  it('« unknown » sans en-tête', () => {
+  it('deux proxys (CDN + Hostinger) : avant-dernier élément', () => {
+    vi.stubEnv('PROXYS_DE_CONFIANCE', '2');
+    expect(getClientIp(xff('1.2.3.4, 41.85.1.2, 172.16.0.9'))).toBe('41.85.1.2');
+  });
+
+  it('x-real-ip ignoré, objet simple accepté (requête NextAuth)', () => {
+    expect(getClientIp({ 'x-real-ip': '41.85.1.3' })).toBe('unknown');
+    expect(getClientIp({ 'x-forwarded-for': '1.2.3.4, 41.85.1.3' })).toBe('41.85.1.3');
+  });
+
+  it('« unknown » sans en-tête ou sans proxy déclaré (en-tête alors non fiable)', () => {
     expect(getClientIp(new Headers())).toBe('unknown');
     expect(getClientIp(undefined)).toBe('unknown');
+    vi.stubEnv('PROXYS_DE_CONFIANCE', '0');
+    expect(getClientIp(xff('41.85.1.2'))).toBe('unknown');
+  });
+
+  it('valeur invalide de PROXYS_DE_CONFIANCE : 1 par défaut', () => {
+    vi.stubEnv('PROXYS_DE_CONFIANCE', 'abc');
+    expect(proxysDeConfiance()).toBe(1);
+    vi.stubEnv('PROXYS_DE_CONFIANCE', '-1');
+    expect(proxysDeConfiance()).toBe(1);
   });
 });

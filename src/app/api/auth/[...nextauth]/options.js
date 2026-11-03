@@ -6,6 +6,7 @@ import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { rateLimitCheck, rateLimitReset, getClientIp } from '../../../../../lib/security.js';
 import { SECURITY_CONFIG } from '../../../../../lib/security-config.js';
 import { consommerJetonConnexion } from '../../../../../lib/jeton-connexion.js';
+import { logger } from '../../../../../lib/logger.js';
 
 // Le jeton relit le compte en base au plus une fois par minute :
 // un blocage, un changement de rôle ou d'entreprise s'applique sans reconnexion.
@@ -52,9 +53,14 @@ export const authOptions = {
           // Limite par email (non falsifiable) et par IP
           const { login } = SECURITY_CONFIG.rateLimits;
           const ip = getClientIp(req?.headers);
+          // Échecs journalisés sans l'email ; l'en-tête reçu sert à régler PROXYS_DE_CONFIANCE
+          const echec = (motif) => logger.warn('Connexion refusée', {
+            motif, ip, xff: req?.headers?.['x-forwarded-for'] ?? null,
+          });
           const byEmail = await rateLimitCheck(`login:${email}`, login.maxAttempts, login.windowMs);
           const byIp = await rateLimitCheck(`login-ip:${ip}`, login.maxAttemptsPerIp, login.windowMs);
           if (!byEmail.allowed || !byIp.allowed) {
+            echec('limite');
             throw new Error('RATE_LIMITED');
           }
 
@@ -62,13 +68,17 @@ export const authOptions = {
 
           if (!user?.mot_de_passe) {
             await bcrypt.compare(String(credentials.password), HASH_FACTICE);
+            echec('identifiants');
             return null;
           }
 
           // Mot de passe vérifié AVANT le statut : sans le bon mot de passe,
           // on ne révèle pas qu'un compte est bloqué ou non vérifié
           const isValid = await bcrypt.compare(String(credentials.password), user.mot_de_passe);
-          if (!isValid) return null;
+          if (!isValid) {
+            echec('identifiants');
+            return null;
+          }
 
           await rateLimitReset(`login:${email}`);
 
