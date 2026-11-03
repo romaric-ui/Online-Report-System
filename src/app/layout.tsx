@@ -1,4 +1,5 @@
 import './globals.css';
+import { headers } from 'next/headers';
 import { Barlow, Barlow_Condensed, IBM_Plex_Mono } from 'next/font/google';
 import { ToastProvider } from './components/ToastProvider';
 import AuthProvider from './components/AuthProvider';
@@ -14,17 +15,20 @@ export const metadata = {
   description: 'Pilotez vos chantiers BTP : suivi, équipes, budget, planning et sécurité.',
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode
 }) {
+  // Nonce de la CSP, posé par le middleware : sans lui, le navigateur bloque le script du thème.
+  // Lire les en-têtes rend chaque page dynamique (un nonce différent à chaque requête).
+  const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
     <html lang="fr" className={`${barlow.variable} ${barlowCondensed.variable} ${plexMono.variable}`} suppressHydrationWarning>
       <head>
         <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
         {/* Thème choisi appliqué avant le premier affichage (sinon flash en clair) */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body suppressHydrationWarning>
         <AuthProvider>

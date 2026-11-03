@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { requete, lire } from '../helpers/api.js';
 
@@ -164,6 +164,55 @@ describe('Middleware', () => {
     jwt.getToken.mockResolvedValue({ userId: 11, role: 'user', entrepriseId: null });
     expect(cible(await page('/chantiers'))).toBe('http://localhost/upgrade');
     expect(cible(await page('/dashboard'))).toBeNull();
+  });
+});
+
+describe('Middleware : en-têtes de sécurité', () => {
+  const page = (chemin, entetes) => middleware(new NextRequest(`http://localhost${chemin}`, { headers: entetes }));
+  const nonceDe = (csp) => csp?.match(/'nonce-([^']+)'/)?.[1];
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('page : CSP à nonce, différent à chaque requête et transmis à Next et au layout', async () => {
+    jwt.getToken.mockResolvedValue({ userId: 10, entrepriseId: 1 });
+    const res = await page('/chantiers');
+    const csp = res.headers.get('content-security-policy');
+    expect(csp.split('; ').find((d) => d.startsWith('script-src'))).not.toContain('unsafe-inline');
+    expect(nonceDe(csp)).toBeTruthy();
+    expect(res.headers.get('x-middleware-request-x-nonce')).toBe(nonceDe(csp));
+    expect(nonceDe((await page('/chantiers')).headers.get('content-security-policy'))).not.toBe(nonceDe(csp));
+  });
+
+  it('redirection : en-têtes posés aussi', async () => {
+    jwt.getToken.mockResolvedValue(null);
+    const res = await page('/chantiers');
+    expect(res.headers.get('location')).toBe('http://localhost/');
+    expect(res.headers.get('x-frame-options')).toBe('DENY');
+    expect(res.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+  });
+
+  it('API : nosniff et pas de cache, sauf les fichiers qui gèrent leur cache', async () => {
+    const api = await page('/api/chantiers');
+    expect(api.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(api.headers.get('cache-control')).toBe('no-store');
+    expect(api.headers.get('content-security-policy')).toBeNull();
+    expect((await page('/api/fichiers/chantiers/5/photos/a.jpg')).headers.get('cache-control')).toBeNull();
+  });
+
+  it('production : HSTS, et une requête arrivée en HTTP est redirigée vers HTTPS', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const res = await middleware(new NextRequest('http://localhost:3000/chantiers?x=1', {
+      headers: { 'x-forwarded-proto': 'http', host: 'projectra.com' },
+    }));
+    expect(res.status).toBe(308);
+    expect(res.headers.get('location')).toBe('https://projectra.com/chantiers?x=1');
+    expect(res.headers.get('strict-transport-security')).toBe('max-age=63072000; includeSubDomains');
+    jwt.getToken.mockResolvedValue({ userId: 10, entrepriseId: 1 });
+    expect((await page('/chantiers')).headers.get('strict-transport-security')).toContain('max-age=');
+  });
+
+  it('développement : pas de HSTS (localhost reste en HTTP)', async () => {
+    jwt.getToken.mockResolvedValue({ userId: 10, entrepriseId: 1 });
+    expect((await page('/chantiers')).headers.get('strict-transport-security')).toBeNull();
   });
 });
 
