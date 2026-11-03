@@ -15,25 +15,23 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@prisma/client": "^6.16.3",
     "bcryptjs": "^3.0.2",
     "dotenv": "^17.2.3",
     "exceljs": "^4.4.0",
-    "google-auth-library": "^10.3.1",
     "html2canvas": "^1.4.1",
     "jsonwebtoken": "^9.0.2",
-    "jspdf": "^3.0.2",
-    "jspdf-autotable": "^5.0.2",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "lucide-react": "^0.546.0",
-    "mysql2": "^3.15.1",
-    "next": "15.5.3",
-    "next-auth": "^4.24.11",
-    "nodemailer": "^6.10.1",
-    "react": "19.1.0",
-    "react-dom": "19.1.0",
+    "mysql2": "^3.24.6",
+    "next": "15.5.28",
+    "next-auth": "^4.24.15",
+    "nodemailer": "^10.3.1",
+    "react": "19.1.10",
+    "react-dom": "19.1.10",
     "react-icons": "^5.5.0",
     "stripe": "^14.25.0",
-    "validator": "^13.15.15"
+    "validator": "^13.15.35"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
@@ -43,11 +41,18 @@
     "@types/react-dom": "^19",
     "autoprefixer": "^10.4.21",
     "eslint": "^9",
-    "eslint-config-next": "15.5.3",
-    "postcss": "^8.5.6",
-    "prisma": "^6.16.3",
+    "eslint-config-next": "15.5.28",
+    "postcss": "^8.5.32",
     "tailwindcss": "^3.4.18",
     "typescript": "^5",
     "vitest": "^4.1.7"
+  },
+  "overrides": {
+    "next-auth": {
+      "nodemailer": "$nodemailer"
+    },
+    "next": {
+      "postcss": "$postcss"
+    }
   }
 }
