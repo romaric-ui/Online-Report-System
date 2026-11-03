@@ -13,6 +13,7 @@ vi.mock('../../src/app/api/auth/[...nextauth]/options.js', () => ({ authOptions:
 vi.mock('../../lib/security.js', async (original) => ({ ...(await original()), ...limite }));
 vi.mock('../../lib/email-service.js', () => ({
   sendMessageNotificationEmail: vi.fn(async () => ({ success: true })),
+  adresseAdministration: () => 'admin@sgtec.com',
   sendReportDecisionEmail: vi.fn(async () => ({ success: true })),
 }));
 vi.mock('../../lib/repositories/user.repository.js', () => {
@@ -29,6 +30,10 @@ vi.mock('../../lib/repositories/message.repository.js', () => {
 vi.mock('../../lib/repositories/report.repository.js', () => {
   repos.reportRepo = { raw: vi.fn(), validate: vi.fn(), reject: vi.fn(), delete: vi.fn() };
   return { reportRepo: repos.reportRepo };
+});
+vi.mock('../../lib/repositories/notification.repository.js', () => {
+  repos.notifRepo = { raw: vi.fn() };
+  return { notifRepo: repos.notifRepo };
 });
 
 const utilisateur = await import('../../src/app/api/admin/users/[id]/route.js');
@@ -66,6 +71,7 @@ beforeEach(() => {
   repos.messageRepo.create.mockResolvedValue({ id_message: 9 });
   repos.messageRepo.raw.mockResolvedValue([{ nom: 'Agbo', prenom: 'Koffi', email: 'koffi@chantier.bj' }]);
   repos.reportRepo.raw.mockResolvedValue([{ nom_chantier: 'Villa', numero_rapport: 'R-12', email: 'k@chantier.bj' }]);
+  repos.notifRepo.raw.mockResolvedValue([{ count: 0 }]);
 });
 
 describe('Accès au back-office', () => {

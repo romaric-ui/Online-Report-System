@@ -5,7 +5,7 @@ import { successResponse, createdResponse, errorResponse } from '../../../../../
 import { AuthenticationError, ValidationError, RateLimitError } from '../../../../../lib/errors/index.js';
 import { requireAdmin } from '../../../../../lib/admin.js';
 import { rateLimitCheck, validateId } from '../../../../../lib/security.js';
-import { sendMessageNotificationEmail } from '../../../../../lib/email-service.js';
+import { sendMessageNotificationEmail, adresseAdministration } from '../../../../../lib/email-service.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -75,7 +75,7 @@ async function handlePOST(request) {
   try {
     if (user) {
       await sendMessageNotificationEmail(
-        'admin@sgtec.com',
+        adresseAdministration(),
         `${user.prenom} ${user.nom}`,
         user.email,
         sujet,

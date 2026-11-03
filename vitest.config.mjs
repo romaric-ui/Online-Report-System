@@ -8,6 +8,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.js'],
+    setupFiles: ['tests/setup.js'],
     env: {
       TZ: 'Africa/Porto-Novo',
       NEXTAUTH_SECRET: 'secret-de-test',

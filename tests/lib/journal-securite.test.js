@@ -3,8 +3,10 @@ import { fausseConnexion } from '../helpers/fausse-connexion.js';
 
 const db = vi.hoisted(() => ({ connectDB: vi.fn() }));
 const jwt = vi.hoisted(() => ({ getToken: vi.fn() }));
+const mail = vi.hoisted(() => ({ sendSecurityAlertEmail: vi.fn(), adresseAdministration: () => 'admin@sgtec.com' }));
 vi.mock('../../lib/database.js', () => db);
 vi.mock('next-auth/jwt', () => jwt);
+vi.mock('../../lib/email-service.js', () => mail);
 
 const { journaliser, EVENEMENTS } = await import('../../lib/journal-securite.js');
 const { errorResponse } = await import('../../lib/api-response.js');
@@ -20,6 +22,7 @@ beforeEach(() => {
   conn = fausseConnexion();
   db.connectDB.mockReset().mockResolvedValue(conn);
   jwt.getToken.mockReset().mockResolvedValue(null);
+  mail.sendSecurityAlertEmail.mockReset().mockResolvedValue({ success: true });
 });
 
 describe('journaliser', () => {
@@ -47,8 +50,66 @@ describe('journaliser', () => {
     await expect(journaliser('connexion_reussie', { userId: 1 })).resolves.toBeUndefined();
   });
 
-  it('chaque type a un niveau connu', () => {
-    for (const niveau of Object.values(EVENEMENTS)) expect(['info', 'alerte']).toContain(niveau);
+  it('chaque type a un niveau connu et un libellé', () => {
+    for (const { niveau, libelle } of Object.values(EVENEMENTS)) {
+      expect(['info', 'alerte']).toContain(niveau);
+      expect(libelle).toBeTruthy();
+    }
+  });
+});
+
+describe('alerte par email', () => {
+  // Événements « alerte » déjà comptés pour la source, et alerte déjà envoyée dans l'heure ou non
+  const situation = (nombre, dejaEnvoyee = false) => {
+    conn = fausseConnexion([
+      ['COUNT(*) AS nombre', [{ nombre }]],
+      ['SELECT 1 FROM JournalSecurite', dejaEnvoyee ? [{ 1: 1 }] : []],
+    ]);
+    db.connectDB.mockResolvedValue(conn);
+  };
+  const echec = () => journaliser('connexion_echouee', { ip: '41.85.1.2', detail: 'identifiants' });
+
+  it('seuil atteint pour une IP : alerte notée dans le journal puis email à l’administration', async () => {
+    situation(10);
+    await echec();
+    expect(conn.trouver('COUNT(*) AS nombre')[0].params[0]).toBe('41.85.1.2');
+    expect(ligne(1)).toEqual(['alerte_envoyee', null, null, null, '41.85.1.2', '10 événements en 15 min (IP 41.85.1.2)']);
+    expect(mail.sendSecurityAlertEmail).toHaveBeenCalledWith({
+      to: 'admin@sgtec.com', source: 'IP 41.85.1.2', nombre: 10, minutes: 15,
+    });
+  });
+
+  it('sous le seuil, ou alerte déjà envoyée dans l’heure : pas d’email', async () => {
+    situation(9);
+    await echec();
+    situation(25, true);
+    await echec();
+    expect(mail.sendSecurityAlertEmail).not.toHaveBeenCalled();
+    expect(conn.trouver('INSERT INTO JournalSecurite')).toHaveLength(1);
+  });
+
+  it('sans IP : compté par compte ; sans IP ni compte : rien à compter', async () => {
+    situation(12);
+    await journaliser('acces_refuse', { userId: 7 });
+    expect(conn.trouver('COUNT(*) AS nombre')[0].sql).toContain('id_utilisateur = ?');
+    expect(mail.sendSecurityAlertEmail).toHaveBeenCalledWith(expect.objectContaining({ source: 'compte n° 7' }));
+    situation(12);
+    await journaliser('acces_refuse', {});
+    expect(conn.trouver('COUNT(*)')).toHaveLength(0);
+  });
+
+  it('IP « unknown » (sans proxy) : pas une adresse, pas regroupée avec les autres visiteurs', async () => {
+    situation(30);
+    await journaliser('connexion_echouee', { ip: 'unknown' });
+    expect(ligne()[4]).toBeNull();
+    expect(mail.sendSecurityAlertEmail).not.toHaveBeenCalled();
+  });
+
+  it('événement « info » : jamais compté', async () => {
+    situation(50);
+    await journaliser('connexion_reussie', { ip: '41.85.1.2', userId: 7 });
+    expect(conn.trouver('COUNT(*)')).toHaveLength(0);
+    expect(mail.sendSecurityAlertEmail).not.toHaveBeenCalled();
   });
 });
 

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { BarChart3, Users, FileText, MessageSquare, LogOut, Menu, ShieldCheck } from 'lucide-react';
+import { BarChart3, Users, FileText, MessageSquare, LogOut, Menu, ShieldCheck, ShieldAlert } from 'lucide-react';
 import ThemeToggle from '../ThemeToggle';
 
 const LIENS = [
@@ -13,6 +13,7 @@ const LIENS = [
   { label: 'Utilisateurs',    icon: Users,         href: '/admin/users' },
   { label: 'Rapports',        icon: FileText,      href: '/admin/reports',  compteur: 'rapports' },
   { label: 'Messages',        icon: MessageSquare, href: '/admin/messages', compteur: 'messages' },
+  { label: 'Journal de sécurité', icon: ShieldAlert, href: '/admin/journal' },
 ];
 
 const focusRing = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-sb-accent';
