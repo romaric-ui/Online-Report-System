@@ -20,7 +20,8 @@ const profil = await import('../../src/app/api/profil/route.js');
 
 const INVITATION = {
   id_invitation: 7, id_entreprise: 1, role_attribue: 3, email: 'akossiwa@chantier.bj',
-  statut: 'en_attente', date_expiration: '2026-11-05T00:00:00Z',
+  // Expiration relative : une date fixe rendrait le test faux une fois dépassée
+  statut: 'en_attente', date_expiration: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
 };
 
 // conn : lectures hors transaction ; trans : requêtes de la transaction

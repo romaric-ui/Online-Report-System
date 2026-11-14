@@ -102,6 +102,8 @@ describe('Connexion Google', () => {
 
   it('adresse non confirmée par Google, compte admin ou bloqué : refusés', async () => {
     expect(await signIn({ email_verified: false })).toBe(false);
+    // Champ absent du profil = adresse non confirmée : refusé aussi
+    expect(await signIn({ email_verified: undefined })).toBe(false);
     expect(repos.userRepo.findByEmail).not.toHaveBeenCalled();
     repos.userRepo.findByEmail.mockResolvedValue({ ...COMPTE, id_role: 1 });
     expect(await signIn()).toBe(false);

@@ -68,6 +68,15 @@ describe('rateLimitCheck', () => {
     db.connectDB.mockResolvedValue(fausseConnexion([['SELECT compteur', []]]));
     expect((await rateLimitCheck(CLE, 5, 60_000)).allowed).toBe(false);
   });
+
+  // Sans secret, la clé de secours serait la même pour tout le monde (elle est dans le code)
+  it('production sans NEXTAUTH_SECRET : lève au lieu de hacher avec la clé de secours', async () => {
+    baseAvecCompteur(1);
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('NEXTAUTH_SECRET', '');
+    await expect(rateLimitCheck(CLE, 5, 60_000)).rejects.toThrow('NEXTAUTH_SECRET');
+    vi.unstubAllEnvs();
+  });
 });
 
 describe('rateLimitReset', () => {

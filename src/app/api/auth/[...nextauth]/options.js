@@ -150,7 +150,8 @@ export const authOptions = {
       if (account?.provider === 'google') {
         try {
           // Seule une adresse confirmée par Google peut ouvrir ou rejoindre un compte
-          if (profile?.email_verified === false) return false;
+          // (champ absent = non confirmée : on exige un vrai `true`)
+          if (profile?.email_verified !== true) return false;
           const existingUser = await userRepo.findByEmail(user.email);
 
           if (existingUser) {
