@@ -4,6 +4,7 @@ import { ValidationError, NotFoundError, AuthenticationError, ConflictError } fr
 import { connectDB } from '../../../../../lib/database.js';
 import { validatePassword } from '../../../../../lib/security.js';
 import { journaliser } from '../../../../../lib/journal-securite.js';
+import { limiteAuxChantiersAffectes } from '../../../../../lib/droits.js';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import bcrypt from 'bcryptjs';
@@ -40,6 +41,7 @@ async function handleGET(request, { params }) {
     role_nom:        invitation.role_nom,
     role_description: invitation.role_description,
     date_expiration: invitation.date_expiration,
+    chantiers:       await invitationRepo.nomsChantiers(invitation.id_invitation),
   });
 }
 
@@ -122,7 +124,7 @@ async function handlePOST(request, { params }) {
   }
 
   // Une invitation ne sert qu'une fois : deux envois simultanés ne peuvent pas la consommer tous les deux
-  const userId = await invitationRepo.transaction(async (conn) => {
+  const { userId, nbChantiers } = await invitationRepo.transaction(async (conn) => {
     const [consommee] = await conn.query(
       `UPDATE InvitationEntreprise SET statut = 'acceptee'
        WHERE id_invitation = ? AND statut = 'en_attente' AND date_expiration > NOW()`,
@@ -131,11 +133,24 @@ async function handlePOST(request, { params }) {
     if (consommee.affectedRows !== 1) throw new ConflictError("Cette invitation n'est plus valable");
     const [ecrit] = await enregistrer(conn);
     if (ecrit.affectedRows !== 1) throw new ConflictError('Ce compte a changé entre-temps : réessayez');
-    return compteExistant ?? ecrit.insertId;
+    const id = compteExistant ?? ecrit.insertId;
+
+    // Chef de chantier : il reçoit tout de suite les chantiers choisis à l'invitation (encore dans l'entreprise)
+    if (!limiteAuxChantiersAffectes(invitation.role_attribue)) return { userId: id, nbChantiers: 0 };
+    const [affectes] = await conn.query(
+      `INSERT IGNORE INTO ChantierMembre (id_chantier, id_utilisateur, affecte_par)
+       SELECT ic.id_chantier, ?, ?
+       FROM InvitationChantier ic
+       JOIN Chantier c ON c.id_chantier = ic.id_chantier AND c.id_entreprise = ?
+       WHERE ic.id_invitation = ?`,
+      [id, invitation.invite_par, invitation.id_entreprise, invitation.id_invitation]
+    );
+    return { userId: id, nbChantiers: affectes.affectedRows || 0 };
   });
   await journaliser('invitation_acceptee', {
     request, userId, entrepriseId: invitation.id_entreprise,
-    detail: `invitation ${invitation.id_invitation}${compteExistant ? ', compte existant' : ', nouveau compte'}`,
+    detail: `invitation ${invitation.id_invitation}${compteExistant ? ', compte existant' : ', nouveau compte'}`
+      + (nbChantiers ? `, ${nbChantiers} chantier(s) affecté(s)` : ''),
   });
 
   return successResponse({ message: 'Invitation acceptée avec succès' });

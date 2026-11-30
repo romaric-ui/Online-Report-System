@@ -165,6 +165,24 @@ describe('/api/chantiers/[id]/chefs', () => {
     expect((await lire(await chefs.GET(requete('GET'), ctx()))).statut).toBe(403);
   });
 
+  it('GET : chefs invités du chantier visibles par l’admin seul, limités à son entreprise', async () => {
+    const INVITE = { id_invitation: 12, email: 'koffi@chantier.bj' };
+    const parDefaut = repos.chantierRepo.raw.getMockImplementation();
+    repos.chantierRepo.raw.mockImplementation(async (sql, params) => (
+      sql.includes('FROM InvitationChantier') ? [INVITE] : parDefaut(sql, params)));
+    connecte(1);
+    const { corps } = await lire(await chefs.GET(requete('GET'), ctx()));
+    expect(corps.data.invites).toEqual([INVITE]);
+    const [lecture] = repos.chantierRepo.raw.mock.calls.filter(([sql]) => sql.includes('FROM InvitationChantier'));
+    expect(lecture[0]).toContain("i.statut = 'en_attente'");
+    expect(lecture[1]).toEqual([5, 1]);
+
+    repos.chantierRepo.raw.mockClear();
+    connecte(2, 10);
+    expect((await lire(await chefs.GET(requete('GET'), ctx()))).corps.data.invites).toEqual([]);
+    expect(repos.chantierRepo.raw.mock.calls.some(([sql]) => sql.includes('InvitationChantier'))).toBe(false);
+  });
+
   it('POST : l’admin affecte un chef actif de son entreprise', async () => {
     connecte(1);
     expect((await lire(await affecter(20))).statut).toBe(201);

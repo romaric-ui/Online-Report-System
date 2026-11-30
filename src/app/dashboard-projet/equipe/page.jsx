@@ -2,18 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { UserPlus, Copy, Check, Trash2, XCircle, Send } from 'lucide-react';
+import { UserPlus, Trash2, XCircle, Send } from 'lucide-react';
 import AppLayout from '../../components/AppLayout';
 import Modal from '../../components/Modal';
 import { Alerte, Champ, Chargement, EnTetePage, Pastille, Panneau } from '../../components/app/AppKit';
-
-// Noms de la table RoleEntreprise (« Admin », « Chef chantier »…), comparés en minuscules
-const ROLE_LABELS = {
-  admin:           'Administrateur',
-  'chef chantier': 'Chef de chantier',
-  conducteur:      'Conducteur de travaux',
-  ouvrier:         'Ouvrier',
-};
+import LienInvitation, { BoutonCopierLien } from '../../components/app/LienInvitation';
+import { libelleRole, limiteAuxChantiersAffectes } from '../../../../lib/droits';
 
 const STATUT_INVITATION = {
   en_attente: { label: 'En attente', ton: 'attente' },
@@ -23,7 +17,6 @@ const STATUT_INVITATION = {
 };
 
 const fmtDate = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '—');
-const libelleRole = (nom) => ROLE_LABELS[String(nom || '').toLowerCase()] || nom;
 const thCls = 'px-5 py-3 text-left font-data text-[12px] font-medium uppercase tracking-[0.06em] text-app-muted';
 
 export default function EquipePage() {
@@ -42,9 +35,11 @@ export default function EquipePage() {
   const [invEmail, setInvEmail] = useState('');
   const [invRole, setInvRole] = useState('');
   const [invSending, setInvSending] = useState(false);
-  const [invLien, setInvLien] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [invResultat, setInvResultat] = useState(null);
   const [invError, setInvError] = useState('');
+  // Chantiers confiés d'avance à un chef de chantier
+  const [chantiers, setChantiers] = useState(null);
+  const [invChantiers, setInvChantiers] = useState([]);
 
   const fetchMembers = useCallback(async () => {
     setLoadingMembers(true);
@@ -85,46 +80,60 @@ export default function EquipePage() {
     return def ? String(def.id_role_entreprise) : '';
   };
 
+  const chargerChantiers = async () => {
+    if (chantiers) return;
+    try {
+      const res  = await fetch('/api/chantiers?limit=100');
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error();
+      setChantiers(json.data || []);
+    } catch {
+      setChantiers([]);
+    }
+  };
+
   const ouvrirInvitation = () => {
     setInvEmail('');
     setInvRole(roleParDefaut());
-    setInvLien('');
+    setInvChantiers([]);
+    setInvResultat(null);
     setInvError('');
-    setCopied(false);
+    chargerChantiers();
     setShowInviteModal(true);
   };
+
+  const basculerChantier = (id) => {
+    setInvChantiers((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
+  };
+
+  const inviteChef = limiteAuxChantiersAffectes(invRole);
 
   const handleInviter = async (e) => {
     e.preventDefault();
     setInvError('');
-    setInvLien('');
+    setInvResultat(null);
     if (!invEmail || !invRole) { setInvError('L’adresse email et le rôle sont requis.'); return; }
     setInvSending(true);
     try {
       const res  = await fetch('/api/invitations', {
         method:  'POST',
         headers: { 'Content-Type': 'application/json' },
-        body:    JSON.stringify({ email: invEmail, id_role_entreprise: parseInt(invRole, 10) }),
+        body:    JSON.stringify({
+          email: invEmail,
+          id_role_entreprise: parseInt(invRole, 10),
+          chantiers: inviteChef ? invChantiers : [],
+        }),
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’invitation');
-      setInvLien(json.data.lien_invitation);
+      setInvResultat({ lien: json.data.lien_invitation, emailEnvoye: json.data.email_envoye, email: json.data.email });
       setInvEmail('');
+      setInvChantiers([]);
       fetchInvitations();
     } catch (err) {
       setInvError(err.message);
     } finally {
       setInvSending(false);
-    }
-  };
-
-  const handleCopier = async () => {
-    try {
-      await navigator.clipboard.writeText(invLien);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setInvError('Copie impossible : sélectionnez le lien et copiez-le à la main.');
     }
   };
 
@@ -290,18 +299,22 @@ export default function EquipePage() {
           ) : (
             <ul className="divide-y divide-app-border">
               {invitationsEnAttente.map((inv) => (
-                <li key={inv.id_invitation} className="flex items-center justify-between gap-3 px-5 py-3">
+                <li key={inv.id_invitation} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3">
                   <div className="min-w-0">
                     <p className="font-data text-[14px] text-app-text truncate">{inv.email}</p>
                     <p className="text-[14px] text-app-muted">{libelleRole(inv.role_nom)} · expire le {fmtDate(inv.date_expiration)}</p>
+                    {inv.chantiers && <p className="text-[14px] text-app-muted">Chantiers confiés : {inv.chantiers}</p>}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleAnnulerInvitation(inv)}
-                    className="btn btn-soft shrink-0"
-                  >
-                    <XCircle className="w-4 h-4" aria-hidden="true" /> Annuler
-                  </button>
+                  <div className="flex flex-wrap gap-2 shrink-0">
+                    {inv.lien_invitation && <BoutonCopierLien lien={inv.lien_invitation} />}
+                    <button
+                      type="button"
+                      onClick={() => handleAnnulerInvitation(inv)}
+                      className="btn btn-soft"
+                    >
+                      <XCircle className="w-4 h-4" aria-hidden="true" /> Annuler
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -350,22 +363,45 @@ export default function EquipePage() {
             </select>
           </Champ>
 
+          {inviteChef && (
+            <fieldset>
+              <legend className="input-neu-label">Chantiers à lui confier (facultatif)</legend>
+              {chantiers === null ? (
+                <Chargement texte="Chargement des chantiers…" />
+              ) : chantiers.length === 0 ? (
+                <p className="text-[14px] text-app-muted">Aucun chantier pour l’instant. Vous pourrez lui en affecter plus tard depuis l’onglet Équipe d’un chantier.</p>
+              ) : (
+                <ul className="max-h-56 overflow-y-auto rounded-lg border border-app-border divide-y divide-app-border">
+                  {chantiers.map((c) => (
+                    <li key={c.id_chantier}>
+                      <label className="flex items-center gap-3 min-h-[40px] px-3 py-2 cursor-pointer hover:bg-app-subtle">
+                        <input
+                          type="checkbox"
+                          checked={invChantiers.includes(c.id_chantier)}
+                          onChange={() => basculerChantier(c.id_chantier)}
+                          className="w-4 h-4 shrink-0 accent-[var(--app-accent)]"
+                        />
+                        <span className="text-[15px] text-app-text truncate">{c.nom}</span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="mt-1 text-[13px] text-app-faint">Un chef de chantier ne voit que les chantiers qui lui sont confiés. Il les retrouvera dès qu’il aura accepté l’invitation.</p>
+            </fieldset>
+          )}
+
           <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
-            <button type="button" onClick={() => setShowInviteModal(false)} className="btn btn-soft">{invLien ? 'Fermer' : 'Annuler'}</button>
+            <button type="button" onClick={() => setShowInviteModal(false)} className="btn btn-soft">{invResultat ? 'Fermer' : 'Annuler'}</button>
             <button type="submit" disabled={invSending} className="btn btn-primary">
               <Send className="w-4 h-4" aria-hidden="true" />{invSending ? 'Envoi…' : 'Envoyer l’invitation'}
             </button>
           </div>
         </form>
 
-        {invLien && (
-          <div className="mt-5 space-y-3">
-            <Alerte ton="succes">Invitation créée. Partagez ce lien par WhatsApp ou par email.</Alerte>
-            <p className="rounded-lg border border-app-border bg-app-subtle px-3 py-2 font-data text-[13px] text-app-text break-all select-all">{invLien}</p>
-            <button type="button" onClick={handleCopier} className="btn btn-soft">
-              {copied ? <Check className="w-4 h-4" aria-hidden="true" /> : <Copy className="w-4 h-4" aria-hidden="true" />}
-              {copied ? 'Lien copié' : 'Copier le lien'}
-            </button>
+        {invResultat && (
+          <div className="mt-5">
+            <LienInvitation lien={invResultat.lien} emailEnvoye={invResultat.emailEnvoye} email={invResultat.email} />
           </div>
         )}
       </Modal>

@@ -6,17 +6,31 @@ const auth = vi.hoisted(() => ({ getServerSession: vi.fn() }));
 const db = vi.hoisted(() => ({ connectDB: vi.fn() }));
 const limite = vi.hoisted(() => ({ rateLimitCheck: vi.fn() }));
 const repos = vi.hoisted(() => ({}));
+const email = vi.hoisted(() => ({ sendInvitationEmail: vi.fn() }));
 vi.mock('next-auth', () => auth);
 vi.mock('../../src/app/api/auth/[...nextauth]/options.js', () => ({ authOptions: {} }));
 vi.mock('../../lib/database.js', () => db);
 vi.mock('../../lib/security.js', async (original) => ({ ...(await original()), ...limite }));
+vi.mock('../../lib/email-service.js', async (original) => ({ ...(await original()), ...email }));
+vi.mock('../../lib/plan-guard.js', () => ({ checkPlanLimit: vi.fn(async () => {}) }));
 vi.mock('../../lib/repositories/invitation.repository.js', () => {
-  repos.invitationRepo = { expire: vi.fn(), findByCode: vi.fn(), transaction: vi.fn() };
+  repos.invitationRepo = {
+    expire: vi.fn(), findByCode: vi.fn(), transaction: vi.fn(),
+    create: vi.fn(), findByEmail: vi.fn(), findByEntreprise: vi.fn(), nomsChantiers: vi.fn(),
+  };
   return { invitationRepo: repos.invitationRepo };
 });
 
 const invitation = await import('../../src/app/api/invitations/[code]/route.js');
+const invitations = await import('../../src/app/api/invitations/route.js');
 const profil = await import('../../src/app/api/profil/route.js');
+
+// Chantiers par entreprise (helpers/chantiers.js) : 5 et 8 à l'entreprise 1, 6 à l'entreprise 2
+const CHANTIERS = { 5: { id: 1, nom: 'Villa R+2' }, 8: { id: 1, nom: 'Entrepôt' }, 6: { id: 2, nom: 'Immeuble voisin' } };
+const chantiersDe = (_sql, [entreprise, ids]) => ids
+  .filter((id) => CHANTIERS[id]?.id === entreprise)
+  .map((id) => ({ id_chantier: id, nom: CHANTIERS[id].nom }))
+  .sort((a, b) => a.nom.localeCompare(b.nom)); // ORDER BY nom
 
 const INVITATION = {
   id_invitation: 7, id_entreprise: 1, role_attribue: 3, email: 'akossiwa@chantier.bj',
@@ -38,14 +52,97 @@ beforeEach(() => {
     ['FROM Utilisateur WHERE id_utilisateur', () => [compte]],
     ['SELECT id_utilisateur FROM Utilisateur WHERE email', []],
     ['SELECT mot_de_passe', [{ mot_de_passe: '$2a$12$invalideinvalideinvalideinvalideinvalideinvalideinvalid' }]],
+    ['FROM RoleEntreprise', (_sql, [id]) => [{ nom: id === 2 ? 'chef_chantier' : 'conducteur_travaux', description: 'Rôle' }]],
+    ['FROM Chantier WHERE id_entreprise', chantiersDe],
+    ['FROM Entreprise', [{ nom: 'BTP Atlantique' }]],
   ]);
   db.connectDB.mockResolvedValue(conn);
   trans = fausseConnexion([
     ['UPDATE InvitationEntreprise', () => ({ affectedRows: invitationConsommable ? 1 : 0 })],
+    ['INSERT INTO Utilisateur', { affectedRows: 1, insertId: 42 }],
+    ['INSERT IGNORE INTO ChantierMembre', { affectedRows: 2 }],
   ]);
   repos.invitationRepo.expire.mockReset();
   repos.invitationRepo.findByCode.mockReset().mockResolvedValue({ ...INVITATION });
   repos.invitationRepo.transaction.mockReset().mockImplementation(async (fn) => fn(trans));
+  repos.invitationRepo.create.mockReset().mockImplementation(async (data) => ({ id_invitation: 12, ...data }));
+  repos.invitationRepo.findByEmail.mockReset().mockResolvedValue(null);
+  repos.invitationRepo.findByEntreprise.mockReset();
+  repos.invitationRepo.nomsChantiers.mockReset().mockResolvedValue([]);
+  email.sendInvitationEmail.mockReset().mockResolvedValue({ success: true });
+});
+
+describe('POST /api/invitations', () => {
+  const inviter = (corps) => invitations.POST(requete('POST', { corps }));
+  const CHEF = { email: 'Koffi@Chantier.bj', id_role_entreprise: 2 };
+
+  it('401 sans session ; 403 hors admin de l’entreprise, rien n’est créé', async () => {
+    auth.getServerSession.mockResolvedValue(null);
+    expect((await lire(await inviter(CHEF))).statut).toBe(401);
+    for (const role of [2, 3, 4]) {
+      auth.getServerSession.mockResolvedValue(sessionMembre(role, 1, 10));
+      expect((await lire(await inviter(CHEF))).statut, `rôle ${role}`).toBe(403);
+    }
+    expect(repos.invitationRepo.transaction).not.toHaveBeenCalled();
+  });
+
+  it('chef invité avec ses chantiers : invitation et chantiers écrits dans la même transaction', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    const { statut, corps } = await lire(await inviter({ ...CHEF, chantiers: [5, '8', 5] }));
+    expect(statut).toBe(201);
+    expect(repos.invitationRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'koffi@chantier.bj', role_attribue: 2, id_entreprise: 1 }), trans);
+    // Doublon retiré, identifiants convertis
+    expect(trans.trouver('INSERT INTO InvitationChantier')[0].params).toEqual([[[12, 8], [12, 5]]]);
+    expect(corps.data).toMatchObject({ email_envoye: true, chantiers: ['Entrepôt', 'Villa R+2'] });
+    expect(corps.data.code_invitation).toBeUndefined();
+    expect(email.sendInvitationEmail.mock.calls[0][5]).toEqual(['Entrepôt', 'Villa R+2']);
+  });
+
+  it('chantier d’une autre entreprise, inconnu ou identifiant invalide : 400, rien n’est créé', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    for (const chantiers of [[5, 6], [999], ['5 OR 1=1'], [0], 'tous']) {
+      expect((await lire(await inviter({ ...CHEF, chantiers }))).statut, JSON.stringify(chantiers)).toBe(400);
+    }
+    expect(repos.invitationRepo.transaction).not.toHaveBeenCalled();
+    expect(email.sendInvitationEmail).not.toHaveBeenCalled();
+  });
+
+  it('chantiers refusés pour un rôle qui voit déjà tous les chantiers', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    expect((await lire(await inviter({ ...CHEF, id_role_entreprise: 3, chantiers: [5] }))).statut).toBe(400);
+    expect((await lire(await inviter({ ...CHEF, id_role_entreprise: 3, chantiers: [] }))).statut).toBe(201);
+    expect(trans.trouver('InvitationChantier')).toHaveLength(0);
+  });
+
+  it('email non parti : invitation créée quand même, l’admin est prévenu (email_envoye false)', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    email.sendInvitationEmail.mockResolvedValue({ success: false });
+    const { statut, corps } = await lire(await inviter(CHEF));
+    expect(statut).toBe(201);
+    expect(corps.data.email_envoye).toBe(false);
+    expect(corps.data.lien_invitation).toMatch(/\/invitation\/[0-9a-f]{32}$/);
+  });
+});
+
+describe('GET /api/invitations', () => {
+  it('lien disponible pour une invitation en attente seulement, jamais le code brut', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    repos.invitationRepo.findByEntreprise.mockResolvedValue([
+      { id_invitation: 1, statut: 'en_attente', code_invitation: 'abc123' },
+      { id_invitation: 2, statut: 'acceptee', code_invitation: 'def456' },
+    ]);
+    const { statut, corps } = await lire(await invitations.GET(requete('GET')));
+    expect(statut).toBe(200);
+    expect(corps.data[0].lien_invitation).toMatch(/\/invitation\/abc123$/);
+    expect(corps.data[1].lien_invitation).toBeNull();
+    expect(JSON.stringify(corps.data)).not.toContain('def456');
+  });
+
+  it('403 hors admin', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(2, 1, 10));
+    expect((await lire(await invitations.GET(requete('GET')))).statut).toBe(403);
+  });
 });
 
 describe('Acceptation d’une invitation', () => {
@@ -84,7 +181,31 @@ describe('Acceptation d’une invitation', () => {
     expect((await lire(await accepter(NOUVEAU))).statut).toBe(200);
     const [insertion] = trans.trouver('INSERT INTO Utilisateur');
     expect(insertion.params.slice(4)).toEqual([1, 3]);
+    // Conducteur : il voit déjà tous les chantiers, aucune affectation
+    expect(trans.trouver('ChantierMembre')).toHaveLength(0);
     expect((await lire(await accepter({ ...NOUVEAU, email: 'autre@chantier.bj' }))).statut).toBe(400);
+  });
+
+  it('chef de chantier : ses chantiers lui sont affectés dans la même transaction, dans son entreprise', async () => {
+    repos.invitationRepo.findByCode.mockResolvedValue({ ...INVITATION, role_attribue: 2, invite_par: 3 });
+    expect((await lire(await accepter(NOUVEAU))).statut).toBe(200);
+    const [affectation] = trans.trouver('INSERT IGNORE INTO ChantierMembre');
+    expect(affectation.sql).toContain('c.id_entreprise = ?');
+    expect(affectation.params).toEqual([42, 3, 1, 7]);
+  });
+
+  it('chef de chantier avec un compte existant : affecté sous son propre identifiant', async () => {
+    repos.invitationRepo.findByCode.mockResolvedValue({ ...INVITATION, role_attribue: 2, invite_par: 3 });
+    auth.getServerSession.mockResolvedValue(sessionMembre(undefined, null, 10));
+    expect((await lire(await accepter({ compte_existant: true }))).statut).toBe(200);
+    expect(trans.trouver('INSERT IGNORE INTO ChantierMembre')[0].params).toEqual([10, 3, 1, 7]);
+  });
+
+  it('invitation déjà consommée : aucune affectation de chantier', async () => {
+    repos.invitationRepo.findByCode.mockResolvedValue({ ...INVITATION, role_attribue: 2, invite_par: 3 });
+    invitationConsommable = false;
+    expect((await lire(await accepter(NOUVEAU))).statut).toBe(409);
+    expect(trans.trouver('ChantierMembre')).toHaveLength(0);
   });
 });
 

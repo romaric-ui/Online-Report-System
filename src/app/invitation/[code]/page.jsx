@@ -4,16 +4,10 @@ import { use, useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { signIn, useSession } from 'next-auth/react';
-import { UserCheck, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { UserCheck, AlertTriangle, CheckCircle2, HardHat } from 'lucide-react';
 import { homeUrlFor } from '../../../../lib/auth-redirect';
+import { libelleRole } from '../../../../lib/droits';
 import { AuthShell, Alerte, Champ, ChampMotDePasse, erreurMotDePasse, AIDE_MOT_DE_PASSE } from '../../components/auth/AuthKit';
-
-const ROLE_LABELS = {
-  admin:              'Administrateur',
-  chef_chantier:      'Chef de chantier',
-  conducteur_travaux: 'Conducteur de travaux',
-  ouvrier:            'Ouvrier',
-};
 
 function Carte({ Icone, ton, titre, children }) {
   return (
@@ -136,7 +130,8 @@ export default function InvitationPage({ params: paramsPromise }) {
     );
   }
 
-  const roleLabel = ROLE_LABELS[invitation.role_nom] || invitation.role_nom;
+  const roleLabel = libelleRole(invitation.role_nom);
+  const chantiers = invitation.chantiers || [];
   const emailSession = session?.user?.email?.toLowerCase();
   const bonCompte = emailSession && emailSession === invitation.email.toLowerCase();
 
@@ -153,6 +148,21 @@ export default function InvitationPage({ params: paramsPromise }) {
       ) : (
         <div className="space-y-6">
           <Alerte>{formError}</Alerte>
+
+          {chantiers.length > 0 && (
+            <div className="rounded-xl border border-app-border px-5 py-4">
+              <p className="font-data text-xs uppercase tracking-[0.12em] text-app-faint">
+                {chantiers.length > 1 ? 'Chantiers qui vous sont confiés' : 'Chantier qui vous est confié'}
+              </p>
+              <ul className="mt-2 space-y-1">
+                {chantiers.map((nom) => (
+                  <li key={nom} className="flex items-center gap-2 text-[15px] font-semibold text-app-text">
+                    <HardHat className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />{nom}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {status === 'loading' && <div className="h-24 rounded-xl border border-app-border bg-app-subtle animate-pulse" />}
 

@@ -10,6 +10,7 @@ import { AuthenticationError, ValidationError } from '../../../../../../lib/erro
 
 // Chefs de chantier affectés au chantier (table ChantierMembre). Seuls eux, parmi les chefs,
 // voient et gèrent ce chantier ; l'admin de l'entreprise les affecte et les retire.
+// Un chef sans compte s'invite par POST /api/invitations avec ce chantier (table InvitationChantier).
 
 async function contexte(request, params) {
   const session = await getServerSession(authOptions);
@@ -38,8 +39,9 @@ async function handleGET(request, { params }) {
     [chantierId, entrepriseId, ROLES_LIMITES_AUX_CHANTIERS]
   );
 
-  // Chefs que l'admin peut encore affecter
+  // Chefs que l'admin peut encore affecter, et chefs invités qui recevront ce chantier en acceptant
   let disponibles = [];
+  let invites = [];
   if (aLeDroit(session.user.roleEntreprise, 'gererEntreprise')) {
     disponibles = await chantierRepo.raw(
       `SELECT u.id_utilisateur, u.nom, u.prenom, u.email
@@ -49,9 +51,17 @@ async function handleGET(request, { params }) {
        ORDER BY u.nom, u.prenom`,
       [entrepriseId, ROLES_LIMITES_AUX_CHANTIERS, chantierId]
     );
+    invites = await chantierRepo.raw(
+      `SELECT i.id_invitation, i.email, i.date_expiration
+       FROM InvitationChantier ic
+       JOIN InvitationEntreprise i ON i.id_invitation = ic.id_invitation
+       WHERE ic.id_chantier = ? AND i.id_entreprise = ? AND i.statut = 'en_attente' AND i.date_expiration > NOW()
+       ORDER BY i.created_at DESC`,
+      [chantierId, entrepriseId]
+    );
   }
 
-  return successResponse({ affectes, disponibles });
+  return successResponse({ affectes, disponibles, invites });
 }
 
 async function handlePOST(request, { params }) {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DROITS, aLeDroit } from '../../lib/droits.js';
+import { DROITS, aLeDroit, libelleRole } from '../../lib/droits.js';
 
 // Rôles : 1 = admin entreprise, 2 = chef de chantier, 3 = conducteur de travaux, 4 = ouvrier
 const ATTENDU = {
@@ -42,5 +42,15 @@ describe('aLeDroit', () => {
     for (const role of [undefined, null, '', 0, 'abc']) {
       expect(aLeDroit(role, 'pointer')).toBe(false);
     }
+  });
+});
+
+describe('libelleRole', () => {
+  it('lit les noms de RoleEntreprise quelle que soit leur écriture', () => {
+    expect(libelleRole('chef_chantier')).toBe('Chef de chantier');
+    expect(libelleRole('Chef chantier')).toBe('Chef de chantier');
+    expect(libelleRole('conducteur_travaux')).toBe('Conducteur de travaux');
+    expect(libelleRole('admin')).toBe('Administrateur');
+    expect(libelleRole('inconnu')).toBe('inconnu');
   });
 });
