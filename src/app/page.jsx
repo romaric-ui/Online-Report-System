@@ -3,7 +3,7 @@ import "./globals.css";
 import { useState, useEffect, useCallback } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { homeUrlFor } from "../../lib/auth-redirect";
+import { homeUrlFor, pageDeRetour } from "../../lib/auth-redirect";
 import Header from "./components/Header";
 import AuthModal from "./components/AuthModal";
 import Toast from "./components/Toast";
@@ -26,6 +26,8 @@ export default function Home() {
   const [pendingAction, setPendingAction] = useState(null);
   const [toast, setToast] = useState(null);
   const [authError, setAuthError] = useState(null); // ✅ NEW
+  // Page à rouvrir après la connexion (?suite=/invitation/…)
+  const [suite, setSuite] = useState(null);
 
   useEffect(() => {
     if (status !== 'authenticated') return;
@@ -35,12 +37,14 @@ export default function Home() {
       return;
     }
     if (session?.user) {
-      router.push(homeUrlFor(session.user));
+      const retour = pageDeRetour(new URLSearchParams(window.location.search).get('suite'));
+      router.push(retour || homeUrlFor(session.user));
     }
   }, [status, session, router]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    setSuite(pageDeRetour(params.get('suite')));
 
     // ?login=true : lien « Envoyez-nous un message » de la FAQ pour un visiteur non connecté
     if (params.get('admin') === 'login' || params.get('login') === 'true') {
@@ -155,6 +159,7 @@ export default function Home() {
         }}
         onLogin={handleLogin}
         initialError={authError} // ✅ NEW : prop pour afficher l'erreur dans le modal
+        suite={suite}
       />
 
       {toast && (

@@ -15,7 +15,7 @@ vi.mock('../../lib/email-service.js', async (original) => ({ ...(await original(
 vi.mock('../../lib/plan-guard.js', () => ({ checkPlanLimit: vi.fn(async () => {}) }));
 vi.mock('../../lib/repositories/invitation.repository.js', () => {
   repos.invitationRepo = {
-    expire: vi.fn(), findByCode: vi.fn(), transaction: vi.fn(),
+    expire: vi.fn(), findByCode: vi.fn(), findById: vi.fn(), transaction: vi.fn(),
     create: vi.fn(), findByEmail: vi.fn(), findByEntreprise: vi.fn(), nomsChantiers: vi.fn(),
   };
   return { invitationRepo: repos.invitationRepo };
@@ -23,6 +23,7 @@ vi.mock('../../lib/repositories/invitation.repository.js', () => {
 
 const invitation = await import('../../src/app/api/invitations/[code]/route.js');
 const invitations = await import('../../src/app/api/invitations/route.js');
+const renvoi = await import('../../src/app/api/invitations/[code]/renvoyer/route.js');
 const profil = await import('../../src/app/api/profil/route.js');
 
 // Chantiers par entreprise (helpers/chantiers.js) : 5 et 8 à l'entreprise 1, 6 à l'entreprise 2
@@ -49,12 +50,17 @@ beforeEach(() => {
   compte = { id_utilisateur: 10, email: 'akossiwa@chantier.bj', id_entreprise: null };
   invitationConsommable = true;
   conn = fausseConnexion([
+    // Email d'invitation (lib/invitations.js)
+    ['FROM InvitationEntreprise i', [{
+      email: 'koffi@chantier.bj', code_invitation: 'c'.repeat(32), entreprise_nom: 'BTP Atlantique',
+      role_nom: 'chef_chantier', role_description: 'Chef de chantier', invitant_prenom: 'Awa', invitant_nom: 'Dossou',
+    }]],
+    ['FROM InvitationChantier ic', [{ nom: 'Entrepôt' }, { nom: 'Villa R+2' }]],
     ['FROM Utilisateur WHERE id_utilisateur', () => [compte]],
     ['SELECT id_utilisateur FROM Utilisateur WHERE email', []],
     ['SELECT mot_de_passe', [{ mot_de_passe: '$2a$12$invalideinvalideinvalideinvalideinvalideinvalideinvalid' }]],
     ['FROM RoleEntreprise', (_sql, [id]) => [{ nom: id === 2 ? 'chef_chantier' : 'conducteur_travaux', description: 'Rôle' }]],
     ['FROM Chantier WHERE id_entreprise', chantiersDe],
-    ['FROM Entreprise', [{ nom: 'BTP Atlantique' }]],
   ]);
   db.connectDB.mockResolvedValue(conn);
   trans = fausseConnexion([
@@ -69,6 +75,7 @@ beforeEach(() => {
   repos.invitationRepo.findByEmail.mockReset().mockResolvedValue(null);
   repos.invitationRepo.findByEntreprise.mockReset();
   repos.invitationRepo.nomsChantiers.mockReset().mockResolvedValue([]);
+  repos.invitationRepo.findById.mockReset().mockResolvedValue({ id_invitation: 12, id_entreprise: 1, statut: 'en_attente' });
   email.sendInvitationEmail.mockReset().mockResolvedValue({ success: true });
 });
 
@@ -96,7 +103,17 @@ describe('POST /api/invitations', () => {
     expect(trans.trouver('INSERT INTO InvitationChantier')[0].params).toEqual([[[12, 8], [12, 5]]]);
     expect(corps.data).toMatchObject({ email_envoye: true, chantiers: ['Entrepôt', 'Villa R+2'] });
     expect(corps.data.code_invitation).toBeUndefined();
+    // L'email est construit à partir de l'invitation enregistrée
+    expect(conn.trouver('FROM InvitationEntreprise i')[0].params).toEqual([12]);
     expect(email.sendInvitationEmail.mock.calls[0][5]).toEqual(['Entrepôt', 'Villa R+2']);
+  });
+
+  it('adresse email invalide : 400, rien n’est créé (le compte sera créé avec cette adresse)', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    for (const adresse of ['', 'koffi', 'koffi@', 'koffi chantier@bj.com', 42]) {
+      expect((await lire(await inviter({ ...CHEF, email: adresse }))).statut, String(adresse)).toBe(400);
+    }
+    expect(repos.invitationRepo.transaction).not.toHaveBeenCalled();
   });
 
   it('chantier d’une autre entreprise, inconnu ou identifiant invalide : 400, rien n’est créé', async () => {
@@ -122,6 +139,59 @@ describe('POST /api/invitations', () => {
     expect(statut).toBe(201);
     expect(corps.data.email_envoye).toBe(false);
     expect(corps.data.lien_invitation).toMatch(/\/invitation\/[0-9a-f]{32}$/);
+  });
+});
+
+describe('POST /api/invitations/[id]/renvoyer', () => {
+  const renvoyer = (id = '12') => renvoi.POST(requete('POST'), contexte({ code: id }));
+
+  it('401 sans session ; 403 hors admin ; 403 pour l’invitation d’une autre entreprise', async () => {
+    auth.getServerSession.mockResolvedValue(null);
+    expect((await lire(await renvoyer())).statut).toBe(401);
+    auth.getServerSession.mockResolvedValue(sessionMembre(2, 1, 10));
+    expect((await lire(await renvoyer())).statut).toBe(403);
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    repos.invitationRepo.findById.mockResolvedValue({ id_invitation: 12, id_entreprise: 2, statut: 'en_attente' });
+    expect((await lire(await renvoyer())).statut).toBe(403);
+    expect(email.sendInvitationEmail).not.toHaveBeenCalled();
+  });
+
+  it('identifiant invalide 400 ; invitation acceptée, annulée ou expirée 409', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    expect((await lire(await renvoyer('12abc'))).statut).toBe(400);
+    for (const statut of ['acceptee', 'annulee', 'expiree']) {
+      repos.invitationRepo.findById.mockResolvedValue({ id_invitation: 12, id_entreprise: 1, statut });
+      expect((await lire(await renvoyer())).statut, statut).toBe(409);
+    }
+    expect(email.sendInvitationEmail).not.toHaveBeenCalled();
+  });
+
+  it('renvoie l’email, limité par invitation et par compte, et prolonge l’invitation de 7 jours', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    const { statut, corps } = await lire(await renvoyer());
+    expect(statut).toBe(200);
+    expect(corps.data.email_envoye).toBe(true);
+    expect(email.sendInvitationEmail).toHaveBeenCalledWith(
+      'koffi@chantier.bj', 'BTP Atlantique', 'Chef de chantier', expect.stringMatching(/\/invitation\/c{32}$/),
+      'Awa Dossou', ['Entrepôt', 'Villa R+2']);
+    const cles = limite.rateLimitCheck.mock.calls.map(([cle]) => cle);
+    expect(cles).toEqual(['invitation-renvoi:12', 'invitation-renvoi-compte:10']);
+    const [prolongation] = conn.trouver('SET date_expiration');
+    expect(prolongation.params[1]).toBe(12);
+    expect(new Date(`${prolongation.params[0]}Z`).getTime() - Date.now()).toBeGreaterThan(6.9 * 24 * 3600 * 1000);
+  });
+
+  it('au-delà de la limite : 429, aucun email', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    limite.rateLimitCheck.mockResolvedValue({ allowed: false });
+    expect((await lire(await renvoyer())).statut).toBe(429);
+    expect(email.sendInvitationEmail).not.toHaveBeenCalled();
+  });
+
+  it('email non parti : réponse email_envoye false', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(1, 1, 10));
+    email.sendInvitationEmail.mockResolvedValue({ success: false });
+    expect((await lire(await renvoyer())).corps.data.email_envoye).toBe(false);
   });
 });
 

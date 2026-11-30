@@ -1,7 +1,7 @@
 import { signIn } from 'next-auth/react';
 import { useState } from 'react';
 
-const GoogleSignInButton = ({ className = "" }) => {
+const GoogleSignInButton = ({ className = "", callbackUrl = '/' }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -11,7 +11,7 @@ const GoogleSignInButton = ({ className = "" }) => {
       setError('');
       
       await signIn('google', { 
-        callbackUrl: '/',
+        callbackUrl,
         redirect: true 
       });
     } catch (err) {

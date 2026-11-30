@@ -3,9 +3,9 @@
 import { use, useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { signIn, useSession } from 'next-auth/react';
+import { signIn, signOut, useSession } from 'next-auth/react';
 import { UserCheck, AlertTriangle, CheckCircle2, HardHat } from 'lucide-react';
-import { homeUrlFor } from '../../../../lib/auth-redirect';
+import { homeUrlFor, connexionPuisRetour } from '../../../../lib/auth-redirect';
 import { libelleRole } from '../../../../lib/droits';
 import { AuthShell, Alerte, Champ, ChampMotDePasse, erreurMotDePasse, AIDE_MOT_DE_PASSE } from '../../components/auth/AuthKit';
 
@@ -130,6 +130,8 @@ export default function InvitationPage({ params: paramsPromise }) {
     );
   }
 
+  // Connexion avec un compte existant : la fenêtre de connexion ramène ici
+  const lienConnexion = connexionPuisRetour(`/invitation/${code}`);
   const roleLabel = libelleRole(invitation.role_nom);
   const chantiers = invitation.chantiers || [];
   const emailSession = session?.user?.email?.toLowerCase();
@@ -178,8 +180,15 @@ export default function InvitationPage({ params: paramsPromise }) {
                   {submitting ? 'Acceptation…' : "Accepter l'invitation"}
                 </button>
               ) : (
-                <Alerte ton="info">
-                  Cette invitation est destinée à {invitation.email}. Déconnectez-vous puis rouvrez ce lien avec le bon compte.
+                <Alerte
+                  ton="info"
+                  action={(
+                    <button type="button" onClick={() => signOut({ callbackUrl: lienConnexion })} className="btn btn-soft">
+                      Se déconnecter et changer de compte
+                    </button>
+                  )}
+                >
+                  Cette invitation est destinée à {invitation.email} : connectez-vous avec ce compte pour l’accepter.
                 </Alerte>
               )}
             </div>
@@ -204,7 +213,7 @@ export default function InvitationPage({ params: paramsPromise }) {
                 {submitting ? 'Création du compte…' : 'Créer mon compte et rejoindre'}
               </button>
               <p className="text-[15px] text-app-muted">
-                Vous avez déjà un compte ? <Link href="/?login=true" className="font-semibold text-app-accent-text hover:underline">Connectez-vous</Link>, puis rouvrez ce lien.
+                Vous avez déjà un compte avec cette adresse ? <Link href={lienConnexion} className="font-semibold text-app-accent-text hover:underline">Connectez-vous</Link> : vous reviendrez ici pour accepter.
               </p>
             </form>
           )}

@@ -4,8 +4,8 @@ import { invitationRepo } from '../../../../lib/repositories/invitation.reposito
 import { successResponse, createdResponse, errorResponse } from '../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../lib/tenant.js';
 import { DROITS, limiteAuxChantiersAffectes } from '../../../../lib/droits.js';
-import { validateId } from '../../../../lib/security.js';
-import { sendInvitationEmail } from '../../../../lib/email-service.js';
+import { validateId, validateEmail } from '../../../../lib/security.js';
+import { lienInvitation, envoyerEmailInvitation } from '../../../../lib/invitations.js';
 import { AuthenticationError, ValidationError, ConflictError } from '../../../../lib/errors/index.js';
 import { checkPlanLimit } from '../../../../lib/plan-guard.js';
 import { connectDB } from '../../../../lib/database.js';
@@ -21,8 +21,6 @@ const apiHandler = (handler) => async (request, context) => {
     return errorResponse(error, request);
   }
 };
-
-const lienInvitation = (code) => `${process.env.NEXTAUTH_URL || 'http://localhost:3000'}/invitation/${code}`;
 
 // Chantiers confiés d'avance à un chef de chantier : copiés dans ChantierMembre quand il accepte.
 // Les autres rôles voient déjà tous les chantiers de l'entreprise.
@@ -75,8 +73,10 @@ async function handlePOST(request) {
   requireRole(session, DROITS.gererEntreprise);
   await checkPlanLimit(entrepriseId, 'utilisateur');
   const body = await request.json();
-  const email = body.email?.trim()?.toLowerCase();
-  if (!email) throw new ValidationError('Email requis');
+  // Le compte sera créé avec cette adresse, et seulement elle : elle doit être valide
+  const adresse = validateEmail(body.email);
+  if (!adresse.isValid) throw new ValidationError(adresse.error);
+  const email = adresse.value;
 
   const id_role_entreprise = parseInt(body.id_role_entreprise, 10);
   if (!id_role_entreprise || Number.isNaN(id_role_entreprise)) {
@@ -107,13 +107,6 @@ async function handlePOST(request) {
   const existing = await invitationRepo.findByEmail(email, eid);
   if (existing) throw new ConflictError('Une invitation est déjà en attente pour cet email');
 
-  // Nom entreprise
-  const [entRows] = await db.query(
-    'SELECT nom FROM Entreprise WHERE id_entreprise = ? LIMIT 1',
-    [eid]
-  );
-  const entrepriseNom = entRows[0]?.nom || 'votre entreprise';
-
   // Générer le code
   const code = crypto.randomUUID().replace(/-/g, '');
 
@@ -141,21 +134,8 @@ async function handlePOST(request) {
     return creee;
   });
 
-  const lien = lienInvitation(code);
-
-  // Nom de l'invitant
-  const [invitantRows] = await db.query(
-    'SELECT nom, prenom FROM Utilisateur WHERE id_utilisateur = ? LIMIT 1',
-    [parseInt(session.user.id, 10)]
-  );
-  const invitePar = invitantRows.length
-    ? `${invitantRows[0].prenom} ${invitantRows[0].nom}`
-    : 'Un administrateur';
-
-  // L'invitation reste valable si l'email échoue : l'admin partage alors le lien lui-même
-  const envoi = await sendInvitationEmail(
-    email, entrepriseNom, role.description || role.nom, lien, invitePar, chantiers.map((c) => c.nom)
-  );
+  // L'invitation reste valable si l'email échoue : l'admin le renvoie ou partage le lien lui-même
+  const emailEnvoye = await envoyerEmailInvitation(db, invitation.id_invitation);
   await journaliser('invitation_envoyee', {
     session, request,
     detail: `invitation ${invitation.id_invitation ?? ''}, rôle ${role.nom}`
@@ -166,10 +146,9 @@ async function handlePOST(request) {
     id_invitation:   invitation.id_invitation,
     email,
     date_expiration: dateExpirationStr,
-    lien_invitation: lien,
-    email_envoye:    Boolean(envoi?.success),
+    lien_invitation: lienInvitation(code),
+    email_envoye:    emailEnvoye,
     role_nom:        role.nom,
-    entreprise_nom:  entrepriseNom,
     chantiers:       chantiers.map((c) => c.nom),
   });
 }

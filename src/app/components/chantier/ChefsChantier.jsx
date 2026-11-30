@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { HardHat, UserPlus, UserMinus, Send, Mail } from 'lucide-react';
 import Modal from '../Modal';
 import { Alerte, Champ, Panneau, Pastille, useDroits } from '../app/AppKit';
-import LienInvitation from '../app/LienInvitation';
+import LienInvitation, { BoutonRenvoyerEmail } from '../app/LienInvitation';
 import { ROLES_LIMITES_AUX_CHANTIERS } from '../../../../lib/droits';
 
 // Rôle donné à un chef invité depuis le chantier
@@ -92,7 +92,9 @@ export default function ChefsChantier({ chantierId }) {
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Invitation impossible');
-      setInvitation({ lien: json.data.lien_invitation, emailEnvoye: json.data.email_envoye, email: json.data.email });
+      setInvitation({
+        id: json.data.id_invitation, lien: json.data.lien_invitation, emailEnvoye: json.data.email_envoye, email: json.data.email,
+      });
       setEmail('');
       await charger();
     } catch (err) {
@@ -163,15 +165,23 @@ export default function ChefsChantier({ chantierId }) {
               </li>
             ))}
             {invites.map((inv) => (
-              <li key={`inv-${inv.id_invitation}`} className="flex items-center justify-between gap-4 px-5 py-3">
+              <li key={`inv-${inv.id_invitation}`} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <Mail className="w-5 h-5 text-app-faint shrink-0" aria-hidden="true" />
                   <div className="min-w-0">
-                    <p className="font-data text-[14px] text-app-text truncate">{inv.email}</p>
+                    <p className="font-data text-[14px] text-app-text truncate">
+                      {inv.email} <Pastille ton="attente" className="ml-1 align-middle">Invité</Pastille>
+                    </p>
                     <p className="text-[13px] text-app-muted">Recevra ce chantier en acceptant · expire le {fmtDate(inv.date_expiration)}</p>
                   </div>
                 </div>
-                <Pastille ton="attente">Invité</Pastille>
+                <BoutonRenvoyerEmail
+                  idInvitation={inv.id_invitation}
+                  onErreur={setErreur}
+                  onRenvoye={(d) => setInvites((prev) => prev.map((i) => (
+                    i.id_invitation === inv.id_invitation ? { ...i, date_expiration: d.date_expiration } : i)))}
+                  className="btn btn-soft shrink-0"
+                />
               </li>
             ))}
           </ul>
@@ -234,7 +244,9 @@ export default function ChefsChantier({ chantierId }) {
                   <Send className="w-4 h-4" aria-hidden="true" />{enCours ? 'Envoi…' : 'Envoyer l’invitation'}
                 </button>
               </div>
-              {invitation && <LienInvitation lien={invitation.lien} emailEnvoye={invitation.emailEnvoye} email={invitation.email} />}
+              {invitation && (
+                <LienInvitation idInvitation={invitation.id} lien={invitation.lien} emailEnvoye={invitation.emailEnvoye} email={invitation.email} />
+              )}
             </form>
           )}
         </div>

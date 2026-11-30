@@ -6,7 +6,7 @@ import { UserPlus, Trash2, XCircle, Send } from 'lucide-react';
 import AppLayout from '../../components/AppLayout';
 import Modal from '../../components/Modal';
 import { Alerte, Champ, Chargement, EnTetePage, Pastille, Panneau } from '../../components/app/AppKit';
-import LienInvitation, { BoutonCopierLien } from '../../components/app/LienInvitation';
+import LienInvitation, { BoutonCopierLien, BoutonRenvoyerEmail } from '../../components/app/LienInvitation';
 import { libelleRole, limiteAuxChantiersAffectes } from '../../../../lib/droits';
 
 const STATUT_INVITATION = {
@@ -126,7 +126,9 @@ export default function EquipePage() {
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’invitation');
-      setInvResultat({ lien: json.data.lien_invitation, emailEnvoye: json.data.email_envoye, email: json.data.email });
+      setInvResultat({
+        id: json.data.id_invitation, lien: json.data.lien_invitation, emailEnvoye: json.data.email_envoye, email: json.data.email,
+      });
       setInvEmail('');
       setInvChantiers([]);
       fetchInvitations();
@@ -135,6 +137,11 @@ export default function EquipePage() {
     } finally {
       setInvSending(false);
     }
+  };
+
+  // Une invitation renvoyée repart pour 7 jours : la date affichée suit sans recharger la liste
+  const prolonger = (id, dateExpiration) => {
+    setInvitations((prev) => prev.map((i) => (i.id_invitation === id ? { ...i, date_expiration: dateExpiration } : i)));
   };
 
   const handleAnnulerInvitation = async (inv) => {
@@ -306,6 +313,7 @@ export default function EquipePage() {
                     {inv.chantiers && <p className="text-[14px] text-app-muted">Chantiers confiés : {inv.chantiers}</p>}
                   </div>
                   <div className="flex flex-wrap gap-2 shrink-0">
+                    <BoutonRenvoyerEmail idInvitation={inv.id_invitation} onErreur={setError} onRenvoye={(d) => prolonger(inv.id_invitation, d.date_expiration)} />
                     {inv.lien_invitation && <BoutonCopierLien lien={inv.lien_invitation} />}
                     <button
                       type="button"
@@ -401,7 +409,7 @@ export default function EquipePage() {
 
         {invResultat && (
           <div className="mt-5">
-            <LienInvitation lien={invResultat.lien} emailEnvoye={invResultat.emailEnvoye} email={invResultat.email} />
+            <LienInvitation idInvitation={invResultat.id} lien={invResultat.lien} emailEnvoye={invResultat.emailEnvoye} email={invResultat.email} />
           </div>
         )}
       </Modal>

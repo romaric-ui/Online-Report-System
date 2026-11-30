@@ -18,7 +18,8 @@ const LOGIN_ERRORS = {
 
 const VIDE = { nom: "", prenom: "", email: "", telephone: "", password: "", confirmPassword: "" };
 
-export default function AuthModal({ isOpen, onClose, initialError = null }) {
+// suite : page à rouvrir après la connexion (déjà vérifiée par pageDeRetour), sinon l'accueil du profil
+export default function AuthModal({ isOpen, onClose, initialError = null, suite = null }) {
   const [isLoginMode, setIsLoginMode] = useState(true);
   const [formData, setFormData] = useState(VIDE);
   const [loading, setLoading] = useState(false);
@@ -135,7 +136,7 @@ export default function AuthModal({ isOpen, onClose, initialError = null }) {
 
     onClose();
     const sessionData = await fetch("/api/auth/session").then(r => r.json());
-    window.location.href = homeUrlFor(sessionData?.user);
+    window.location.href = suite || homeUrlFor(sessionData?.user);
   };
 
   const handleSubmit = async (e) => {
@@ -269,7 +270,7 @@ export default function AuthModal({ isOpen, onClose, initialError = null }) {
           </form>
 
           <Separateur />
-          <GoogleSignInButton />
+          <GoogleSignInButton callbackUrl={suite || '/'} />
 
           <Link
             href="/inscription"
