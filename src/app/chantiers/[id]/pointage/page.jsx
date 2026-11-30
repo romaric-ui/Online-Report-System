@@ -14,6 +14,14 @@ const STATUTS = {
 
 const LIGNE_VIDE = { heure_arrivee: '', heure_depart: '', statut: 'present', note: '' };
 
+// Ligne du formulaire à partir d'un pointage en base (vide s'il n'y en a pas)
+const ligneDepuis = (p) => (p ? {
+  heure_arrivee: p.heure_arrivee?.slice(0, 5) || '',
+  heure_depart: p.heure_depart?.slice(0, 5) || '',
+  statut: p.statut || 'present',
+  note: p.note || '',
+} : { ...LIGNE_VIDE });
+
 const todayISO = () => dateSaisie(new Date());
 
 function decalerJour(iso, n) {
@@ -42,7 +50,8 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
   const [rows, setRows] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState({});
-  const [saved, setSaved] = useState({});
+  // Lignes modifiées depuis le dernier enregistrement (ou le chargement du jour)
+  const [modifie, setModifie] = useState({});
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -57,39 +66,38 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
       .finally(() => setLoading(false));
   }, [id]);
 
-  // Recharge les pointages du jour ; les lignes sans pointage repartent à vide
-  const fetchPointages = useCallback(async () => {
+  // Pointages du jour en base, par ouvrier ; null si la lecture a échoué
+  const lirePointages = useCallback(async () => {
     try {
       const res = await fetch(`/api/chantiers/${id}/pointage?date=${date}`);
       const json = await res.json();
-      if (!res.ok || !json.success) return;
+      if (!res.ok || !json.success) throw new Error(json.error?.message);
       const map = {};
       for (const p of json.data || []) map[p.id_ouvrier] = p;
       setPointages(map);
-      setRows(Object.fromEntries(equipe.map((o) => {
-        const p = map[o.id_ouvrier];
-        return [o.id_ouvrier, p ? {
-          heure_arrivee: p.heure_arrivee?.slice(0, 5) || '',
-          heure_depart: p.heure_depart?.slice(0, 5) || '',
-          statut: p.statut || 'present',
-          note: p.note || '',
-        } : { ...LIGNE_VIDE }];
-      })));
-    } catch {
-      // non bloquant
+      return map;
+    } catch (err) {
+      // Sans ce message, des pointages bien enregistrés paraîtraient perdus (lignes vides)
+      setError(err.message || 'Impossible de charger les pointages de ce jour. Rechargez la page.');
+      return null;
     }
-  }, [id, date, equipe]);
+  }, [id, date]);
 
+  // Changement de jour : toutes les lignes repartent de la base (vides si pas de pointage)
   useEffect(() => {
-    setSaved({});
-    if (equipe.length > 0) fetchPointages();
-  }, [fetchPointages, equipe.length]);
+    if (!equipe.length) return;
+    lirePointages().then((map) => {
+      if (!map) return;
+      setRows(Object.fromEntries(equipe.map((o) => [o.id_ouvrier, ligneDepuis(map[o.id_ouvrier])])));
+      setModifie({});
+    });
+  }, [lirePointages, equipe]);
 
   const getRow = (oid) => rows[oid] || LIGNE_VIDE;
 
   const handleRowChange = (oid, field) => (e) => {
     setRows((prev) => ({ ...prev, [oid]: { ...getRow(oid), [field]: e.target.value } }));
-    setSaved((prev) => ({ ...prev, [oid]: false }));
+    setModifie((prev) => ({ ...prev, [oid]: true }));
   };
 
   const handleSave = async (oid) => {
@@ -111,8 +119,12 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
       });
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’enregistrement');
-      setSaved((prev) => ({ ...prev, [oid]: true }));
-      fetchPointages();
+      // Seule la ligne enregistrée est relue : les saisies en cours sur les autres lignes restent
+      const map = await lirePointages();
+      if (map) {
+        setRows((prev) => ({ ...prev, [oid]: ligneDepuis(map[oid]) }));
+        setModifie((prev) => ({ ...prev, [oid]: false }));
+      }
     } catch (err) {
       setError(err.message || 'Erreur inattendue');
     } finally {
@@ -170,7 +182,8 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
               const row = getRow(oid);
               const heures = calcHeures(row.heure_arrivee, row.heure_depart);
               const isSaving = saving[oid];
-              const isSaved = saved[oid];
+              // Déjà en base et pas retouché : la ligne est pointée
+              const pointe = Boolean(pointages[oid]) && !modifie[oid];
               const pfx = `pt-${oid}`;
 
               return (
@@ -213,12 +226,14 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
                     <button
                       type="button"
                       onClick={() => handleSave(oid)}
-                      disabled={isSaving}
-                      className={`btn w-full h-11 ${isSaved ? 'btn-soft text-app-success' : 'btn-primary'}`}
-                      aria-label={`Enregistrer le pointage de ${ouvrier.prenom} ${ouvrier.nom}`}
+                      disabled={isSaving || pointe}
+                      className={`btn w-full h-11 ${pointe ? 'btn-soft text-app-success disabled:opacity-100' : 'btn-primary'}`}
+                      aria-label={pointe
+                        ? `Pointage de ${ouvrier.prenom} ${ouvrier.nom} enregistré`
+                        : `Enregistrer le pointage de ${ouvrier.prenom} ${ouvrier.nom}`}
                     >
-                      {isSaved ? <Check className="w-4 h-4" aria-hidden="true" /> : <Save className="w-4 h-4" aria-hidden="true" />}
-                      {isSaving ? 'Envoi…' : isSaved ? 'Enregistré' : 'Enregistrer'}
+                      {pointe ? <Check className="w-4 h-4" aria-hidden="true" /> : <Save className="w-4 h-4" aria-hidden="true" />}
+                      {isSaving ? 'Envoi…' : pointe ? 'Pointé' : pointages[oid] ? 'Mettre à jour' : 'Enregistrer'}
                     </button>
                   </div>
                 </li>

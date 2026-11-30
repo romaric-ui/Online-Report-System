@@ -147,6 +147,19 @@ describe('Tableau de bord', () => {
     expect(corps.data.alertes.map((a) => a.type)).toEqual(expect.arrayContaining(['budget', 'depense']));
   });
 
+  it('taux de présence : un ouvrier en retard compte comme présent', async () => {
+    const parDefaut = repos.chantierRepo.raw.getMockImplementation();
+    repos.chantierRepo.raw.mockImplementation(async (sql, params) => {
+      if (sql.includes('AS nb_presents')) return sql.includes("IN ('present', 'retard')") ? [{ nb_presents: 2 }] : [{ nb_presents: 1 }];
+      if (sql.includes('COUNT(DISTINCT a.id_ouvrier) AS nb')) return [{ nb: 4 }];
+      return parDefaut(sql, params);
+    });
+    connecte(1);
+    const { corps } = await lire(await tableau.GET(requete('GET')));
+    expect(corps.data.kpis.ouvriers_pointes_aujourdhui).toBe(2);
+    expect(corps.data.kpis.taux_presence).toBe(50);
+  });
+
   it('rapport hebdo : 403 pour l’ouvrier, 200 pour le conducteur', async () => {
     connecte(4);
     expect((await lire(await hebdo.GET(requete('GET')))).statut).toBe(403);

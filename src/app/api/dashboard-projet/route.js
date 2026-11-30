@@ -67,12 +67,12 @@ async function handleGET() {
       `SELECT COUNT(*) AS total FROM Ouvrier WHERE id_entreprise = ? AND statut = 'actif'`,
       [eid]
     ),
-    // Pointages aujourd'hui
+    // Ouvriers présents aujourd'hui (un retard est une présence, comme sur la page Pointage)
     chantierRepo.raw(
-      `SELECT COUNT(DISTINCT p.id_ouvrier) AS nb
+      `SELECT COUNT(DISTINCT p.id_ouvrier) AS nb_presents
        FROM Pointage p
        JOIN Chantier c ON p.id_chantier = c.id_chantier
-       WHERE c.id_entreprise = ?${visiblesC} AND p.date_pointage = CURDATE() AND p.statut = 'present'`,
+       WHERE c.id_entreprise = ?${visiblesC} AND p.date_pointage = CURDATE() AND p.statut IN ('present', 'retard')`,
       [eid]
     ),
     // Ouvriers affectés à des chantiers actifs (pour taux présence)
@@ -119,7 +119,7 @@ async function handleGET() {
   const kh = kpiHSE[0]       || {};
 
   const ouvriersAffectes = parseInt(ka.nb, 10) || 0;
-  const ouvriersPointes  = parseInt(kp.nb, 10) || 0;
+  const ouvriersPointes  = parseInt(kp.nb_presents, 10) || 0;
   const tauxPresence     = ouvriersAffectes > 0
     ? Math.round((ouvriersPointes / ouvriersAffectes) * 100)
     : 0;
