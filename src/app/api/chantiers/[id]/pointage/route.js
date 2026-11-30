@@ -6,11 +6,13 @@ import { apiHandler, successResponse, createdResponse } from '../../../../../../
 import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { valeurEnum } from '../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../lib/droits.js';
-import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
-import { jourLocal } from '../../../../../../lib/dates.js';
+import { AuthenticationError, AuthorizationError, ConflictError, ValidationError } from '../../../../../../lib/errors/index.js';
+import { jourLocal, estJourValide } from '../../../../../../lib/dates.js';
+import { couvre, extensionPourJour } from '../../../../../../lib/affectations.js';
 
-const JOUR_VALIDE = /^\d{4}-\d{2}-\d{2}$/;
 const HEURE_VALIDE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+// Jour hors des périodes d'affectation : étendre l'affectation à ce jour, ou pointer ce jour seulement
+const CHOIX_HORS_AFFECTATION = ['etendre', 'jour_seul'];
 
 function calculateHeures(heureArrivee, heureDepart) {
   if (!heureArrivee || !heureDepart) return null;
@@ -58,6 +60,7 @@ async function handlePOST(request, { params }) {
     heure_depart,
     statut,
     note,
+    hors_affectation,
   } = body;
 
   const idOuvrier = parseInt(id_ouvrier, 10);
@@ -67,8 +70,7 @@ async function handlePOST(request, { params }) {
 
   // Le pointage est la présence d'un jour : pas de date à venir
   const jour = date_pointage || todayDate();
-  // Rejette aussi un jour inexistant (« 2026-02-30 » deviendrait le 2 mars)
-  if (!JOUR_VALIDE.test(jour) || jourLocal(new Date(`${jour}T12:00:00`)) !== jour) {
+  if (!estJourValide(jour)) {
     throw new ValidationError('Date de pointage invalide');
   }
   if (jour > todayDate()) throw new ValidationError('Impossible de pointer une présence à venir');
@@ -93,24 +95,43 @@ async function handlePOST(request, { params }) {
     throw new AuthorizationError("Cet ouvrier n'appartient pas à votre entreprise");
   }
 
-  // Ses heures ne comptent que sur un chantier où il est affecté ce jour-là
-  if (!(await pointageRepo.estAffecte(idOuvrier, chantierId, jour))) {
-    throw new ValidationError("Cet ouvrier n'est pas affecté à ce chantier à cette date");
+  // L'ouvrier doit faire partie de l'équipe du chantier. Un jour hors de ses périodes d'affectation
+  // se pointe quand même, sur choix explicite : étendre l'affectation à ce jour, ou ce jour seulement.
+  const affectations = await pointageRepo.affectations(idOuvrier, chantierId);
+  if (!affectations.length) {
+    throw new ValidationError("Cet ouvrier ne fait pas partie de l'équipe de ce chantier : affectez-le d'abord");
+  }
+  let extension = null;
+  if (!affectations.some((a) => couvre(a, jour))) {
+    if (hors_affectation === undefined || hors_affectation === null) {
+      throw new ConflictError("Cet ouvrier n'est pas affecté à ce chantier à cette date", 'HORS_AFFECTATION');
+    }
+    if (!CHOIX_HORS_AFFECTATION.includes(hors_affectation)) {
+      throw new ValidationError('Choix invalide pour un jour hors affectation');
+    }
+    if (hors_affectation === 'etendre') extension = extensionPourJour(affectations, jour);
   }
 
-  const idPointage = await pointageRepo.enregistrer({
-    id_ouvrier: idOuvrier,
-    id_chantier: chantierId,
-    date_pointage: jour,
-    heure_arrivee: arrivee,
-    heure_depart: depart,
-    heures_travaillees: calculateHeures(arrivee, depart),
-    statut: etat,
-    note: note || null,
-    pointe_par: parseInt(session.user.id, 10),
+  const idPointage = await pointageRepo.transaction(async (conn) => {
+    if (extension) await pointageRepo.etendreAffectation(extension, conn);
+    return pointageRepo.enregistrer({
+      id_ouvrier: idOuvrier,
+      id_chantier: chantierId,
+      date_pointage: jour,
+      heure_arrivee: arrivee,
+      heure_depart: depart,
+      heures_travaillees: calculateHeures(arrivee, depart),
+      statut: etat,
+      note: note || null,
+      pointe_par: parseInt(session.user.id, 10),
+    }, conn);
   });
 
-  return createdResponse({ message: 'Pointage enregistré avec succès', id_pointage: idPointage });
+  return createdResponse({
+    message: 'Pointage enregistré avec succès',
+    id_pointage: idPointage,
+    affectation_etendue: Boolean(extension),
+  });
 }
 
 export const GET = apiHandler(handleGET);

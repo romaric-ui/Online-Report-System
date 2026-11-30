@@ -17,7 +17,10 @@ vi.mock('../../lib/repositories/ouvrier.repository.js', () => {
   return { ouvrierRepo: repos.ouvrierRepo };
 });
 vi.mock('../../lib/repositories/pointage.repository.js', () => {
-  repos.pointageRepo = { findByChantierAndDate: vi.fn(), enregistrer: vi.fn(), estAffecte: vi.fn() };
+  repos.pointageRepo = {
+    findByChantierAndDate: vi.fn(), enregistrer: vi.fn(), affectations: vi.fn(),
+    etendreAffectation: vi.fn(), transaction: vi.fn(),
+  };
   return { pointageRepo: repos.pointageRepo };
 });
 
@@ -34,8 +37,11 @@ beforeEach(() => {
     if (id === 2) return { id_ouvrier: 2, id_entreprise: 2 };
     throw new NotFoundError('Ouvrier introuvable');
   });
-  repos.pointageRepo.estAffecte.mockReset().mockImplementation(async (o, c, jour) => o === 1 && c === 5 && jour >= '2026-10-01');
+  repos.pointageRepo.affectations.mockReset().mockImplementation(async (o, c) => (
+    o === 1 && c === 5 ? [{ id_affectation: 40, date_debut: new Date(2026, 9, 1), date_fin: null }] : []));
   repos.pointageRepo.enregistrer.mockReset().mockResolvedValue(500);
+  repos.pointageRepo.etendreAffectation.mockReset();
+  repos.pointageRepo.transaction.mockReset().mockImplementation(async (fn) => fn('trans'));
   repos.pointageRepo.findByChantierAndDate.mockReset().mockResolvedValue([]);
 });
 afterEach(() => vi.useRealTimers());
@@ -50,7 +56,7 @@ describe('POST /api/chantiers/[id]/pointage', () => {
     expect(corps.data.id_pointage).toBe(500);
     expect(repos.pointageRepo.enregistrer).toHaveBeenCalledWith(expect.objectContaining({
       id_ouvrier: 1, id_chantier: 5, date_pointage: '2026-10-30', heures_travaillees: 8.5, pointe_par: 10,
-    }));
+    }), 'trans');
   });
 
   it('sans date : pointe aujourd’hui', async () => {
@@ -58,12 +64,37 @@ describe('POST /api/chantiers/[id]/pointage', () => {
     expect(repos.pointageRepo.enregistrer.mock.calls[0][0].date_pointage).toBe('2026-10-31');
   });
 
-  it('400 pour un ouvrier non affecté au chantier à cette date', async () => {
-    const { statut, corps } = await lire(await pointer({ ...PRESENCE, id_ouvrier: 3 }));
+  it('400 pour un ouvrier qui ne fait pas partie de l’équipe du chantier', async () => {
+    const { statut, corps } = await lire(await pointer({ ...PRESENCE, id_ouvrier: 3, hors_affectation: 'jour_seul' }));
     expect(statut).toBe(400);
-    expect(corps.error.message).toBe("Cet ouvrier n'est pas affecté à ce chantier à cette date");
-    expect((await lire(await pointer({ ...PRESENCE, date_pointage: '2026-09-30' }))).statut).toBe(400);
+    expect(corps.error.message).toMatch(/ne fait pas partie de l'équipe/);
     expect(repos.pointageRepo.enregistrer).not.toHaveBeenCalled();
+  });
+
+  it('jour hors affectation sans choix : 409 HORS_AFFECTATION, rien n’est enregistré', async () => {
+    const { statut, corps } = await lire(await pointer({ ...PRESENCE, date_pointage: '2026-09-30' }));
+    expect(statut).toBe(409);
+    expect(corps.error.code).toBe('HORS_AFFECTATION');
+    expect(repos.pointageRepo.transaction).not.toHaveBeenCalled();
+  });
+
+  it('jour hors affectation, « ce jour seulement » : pointé, affectation inchangée', async () => {
+    expect((await lire(await pointer({ ...PRESENCE, date_pointage: '2026-09-30', hors_affectation: 'jour_seul' }))).statut).toBe(201);
+    expect(repos.pointageRepo.enregistrer).toHaveBeenCalledWith(expect.objectContaining({ date_pointage: '2026-09-30' }), 'trans');
+    expect(repos.pointageRepo.etendreAffectation).not.toHaveBeenCalled();
+  });
+
+  it('jour hors affectation, « étendre » : début avancé dans la même transaction que le pointage', async () => {
+    const { corps } = await lire(await pointer({ ...PRESENCE, date_pointage: '2026-09-30', hors_affectation: 'etendre' }));
+    expect(corps.data.affectation_etendue).toBe(true);
+    expect(repos.pointageRepo.etendreAffectation).toHaveBeenCalledWith({ id_affectation: 40, date_debut: '2026-09-30' }, 'trans');
+    expect(repos.pointageRepo.enregistrer.mock.calls[0][1]).toBe('trans');
+  });
+
+  it('jour couvert : le choix envoyé ne change rien ; choix inconnu refusé', async () => {
+    expect((await lire(await pointer({ ...PRESENCE, hors_affectation: 'etendre' }))).statut).toBe(201);
+    expect(repos.pointageRepo.etendreAffectation).not.toHaveBeenCalled();
+    expect((await lire(await pointer({ ...PRESENCE, date_pointage: '2026-09-30', hors_affectation: 'toujours' }))).statut).toBe(400);
   });
 
   it('403 pour un ouvrier d’une autre entreprise', async () => {
@@ -93,7 +124,7 @@ describe('POST /api/chantiers/[id]/pointage', () => {
     await pointer({ ...PRESENCE, statut: 'absent' });
     expect(repos.pointageRepo.enregistrer).toHaveBeenCalledWith(expect.objectContaining({
       statut: 'absent', heure_arrivee: null, heure_depart: null, heures_travaillees: null,
-    }));
+    }), 'trans');
   });
 
   it('403 pour l’ouvrier (rôle 4), en saisie comme en lecture', async () => {

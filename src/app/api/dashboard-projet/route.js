@@ -81,7 +81,7 @@ async function handleGET() {
        FROM AffectationChantier a
        JOIN Chantier c ON a.id_chantier = c.id_chantier
        WHERE c.id_entreprise = ?${visiblesC} AND c.statut = 'en_cours'
-         AND (a.date_fin IS NULL OR a.date_fin >= CURDATE())`,
+         AND a.date_debut <= CURDATE() AND (a.date_fin IS NULL OR a.date_fin >= CURDATE())`,
       [eid]
     ),
     // Incidents ouverts

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { requete, contexte, sessionMembre, lire } from '../helpers/api.js';
 import { reinitialiser } from '../helpers/chantiers.js';
 import { fausseConnexion } from '../helpers/fausse-connexion.js';
@@ -33,19 +33,31 @@ vi.mock('../../lib/repositories/materiel.repository.js', () => {
 const equipe = await import('../../src/app/api/chantiers/[id]/equipe/route.js');
 const materiel = await import('../../src/app/api/chantiers/[id]/materiel/route.js');
 
+// Affectation 30 : ouvrier 1 sur le chantier 5 depuis le 1er octobre 2026 (aujourd'hui : 31 octobre)
+const AFFECTATION_30 = { id_affectation: 30, id_chantier: 5, id_ouvrier: 1, date_debut: '2026-10-01', date_fin: null };
 let conn;
+let autresAffectations;
+let dejaPointe;
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 9, 31, 10, 0));
   auth.getServerSession.mockReset();
   reinitialiser(repos.chantierRepo);
   repos.ouvrierRepo.findById.mockReset().mockImplementation(async (id) => parEntreprise(id));
   repos.materielRepo.findById.mockReset().mockImplementation(async (id) => parEntreprise(id));
-  // Affectation 30 sur le chantier 5 ; toute autre : aucune ligne touchée
+  autresAffectations = [];
+  dejaPointe = true;
+  // Affectation 30 sur le chantier 5 ; toute autre : introuvable, aucune ligne touchée
   conn = fausseConnexion([
+    ['SELECT * FROM AffectationChantier', (sql, [idAff, chantier]) => (idAff === 30 && chantier === 5 ? [AFFECTATION_30] : [])],
+    ['SELECT id_affectation, date_debut, date_fin FROM AffectationChantier', () => autresAffectations],
+    ['FROM Pointage', () => (dejaPointe ? [{ 1: 1 }] : [])],
     ['INSERT', { insertId: 99 }],
     [/WHERE id_affectation = \? AND id_chantier = \?/, (sql, params) => ({ affectedRows: params.includes(30) && params.includes(5) ? 1 : 0 })],
   ]);
   db.connectDB.mockResolvedValue(conn);
 });
+afterEach(() => vi.useRealTimers());
 
 const connecte = (role) => auth.getServerSession.mockResolvedValue(sessionMembre(role, 1));
 const ctx = (id = '5') => contexte({ id });
@@ -81,6 +93,60 @@ describe('Équipe du chantier', () => {
     connecte(2);
     expect((await lire(await retirer(30))).statut).toBe(200);
     expect((await lire(await retirer(31))).statut).toBe(400);
+    expect((await lire(await retirer(30, '6'))).statut).toBe(403);
+  });
+
+  it('retrait d’un ouvrier déjà pointé : affectation terminée aujourd’hui, pas supprimée', async () => {
+    connecte(2);
+    const { corps } = await lire(await retirer(30));
+    expect(corps.data.terminee).toBe(true);
+    expect(conn.trouver('DELETE')).toHaveLength(0);
+    expect(conn.trouver('SET date_fin = ?')[0].params).toEqual(['2026-10-31', 30, 5]);
+    expect(conn.trouver('FROM Pointage')[0].params).toEqual([1, 5, '2026-10-01', '2026-10-31']);
+  });
+
+  it('retrait d’un ouvrier jamais pointé : affectation supprimée', async () => {
+    dejaPointe = false;
+    connecte(2);
+    expect((await lire(await retirer(30))).corps.data.terminee).toBe(false);
+    expect(conn.trouver('DELETE FROM AffectationChantier')).toHaveLength(1);
+  });
+
+  it('affectation avec date de fin ; dates invalides ou fin avant début refusées', async () => {
+    connecte(2);
+    expect((await lire(await affecter({ id_ouvrier: 1, date_debut: '2026-10-01', date_fin: '2026-10-15' }))).statut).toBe(201);
+    expect(conn.trouver('INSERT')[0].params).toEqual([5, 1, '2026-10-01', '2026-10-15', null]);
+    for (const corps of [
+      { id_ouvrier: 1, date_debut: '2026-02-30' },
+      { id_ouvrier: 1, date_debut: '2026-10-10', date_fin: '2026-10-01' },
+      { id_ouvrier: 1, date_debut: '2026-10-01', date_fin: '15/10/2026' },
+      { id_ouvrier: '1abc', date_debut: '2026-10-01' },
+    ]) {
+      expect((await lire(await affecter(corps))).statut, JSON.stringify(corps)).toBe(400);
+    }
+    expect(conn.trouver('INSERT')).toHaveLength(1);
+  });
+
+  it('affectation qui chevauche une autre période du même ouvrier : 409', async () => {
+    autresAffectations = [{ id_affectation: 30, date_debut: '2026-10-01', date_fin: null }];
+    connecte(2);
+    expect((await lire(await affecter({ id_ouvrier: 1, date_debut: '2026-12-01' }))).statut).toBe(409);
+    autresAffectations = [{ id_affectation: 30, date_debut: '2026-10-01', date_fin: '2026-10-20' }];
+    expect((await lire(await affecter({ id_ouvrier: 1, date_debut: '2026-10-21' }))).statut).toBe(201);
+  });
+
+  it('modification : dates et rôle d’une affectation de ce chantier seulement', async () => {
+    const modifier = (corps, id) => equipe.PUT(requete('PUT', { corps }), ctx(id));
+    connecte(2);
+    expect((await lire(await modifier({ id_affectation: 30, date_debut: '2026-09-15', date_fin: '2026-10-31', role_chantier: 'Maçon' }))).statut).toBe(200);
+    const [maj] = conn.trouver('SET date_debut = ?, date_fin = ?');
+    expect(maj.params).toEqual(['2026-09-15', '2026-10-31', 'Maçon', 30, 5]);
+    // Les autres périodes du même ouvrier sont lues sans celle qu'on modifie
+    expect(conn.trouver('id_affectation != ?')[0].params).toEqual([5, 1, 30]);
+    expect((await lire(await modifier({ id_affectation: 31, date_debut: '2026-09-15' }))).statut).toBe(400);
+    expect((await lire(await modifier({ id_affectation: 30, date_debut: '2026-09-15' }, '6'))).statut).toBe(403);
+    connecte(3);
+    expect((await lire(await modifier({ id_affectation: 30, date_debut: '2026-09-15' }))).statut).toBe(403);
   });
 
   it('retrait : 403 pour le conducteur de travaux', async () => {

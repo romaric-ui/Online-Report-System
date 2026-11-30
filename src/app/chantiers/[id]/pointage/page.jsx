@@ -3,7 +3,9 @@
 import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Save, Clock, Check, ChevronLeft, ChevronRight, Users } from 'lucide-react';
+import Modal from '../../../components/Modal';
 import { Alerte, Chargement, dateSaisie, EnTetePage, EtatVide, useDroits } from '../../../components/app/AppKit';
+import { couvre, extensionPourJour, libellePeriode } from '../../../../../lib/affectations';
 
 const STATUTS = {
   present: { label: 'Présent', point: 'bg-app-success' },
@@ -39,13 +41,24 @@ function calcHeures(arrivee, depart) {
 }
 
 const fmtHeures = (h) => `${h.toFixed(2).replace('.', ',')} h`;
+const fmtJour = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+
+// Affectations du chantier (une ligne par période) regroupées par ouvrier, la plus récente en tête
+function parOuvrier(affectations) {
+  const ouvriers = new Map();
+  for (const a of affectations) {
+    if (!ouvriers.has(a.id_ouvrier)) ouvriers.set(a.id_ouvrier, { ...a, periodes: [] });
+    ouvriers.get(a.id_ouvrier).periodes.push(a);
+  }
+  return [...ouvriers.values()];
+}
 
 export default function ChantierPointagePage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
   const pointer = useDroits()('pointer');
 
   const [date, setDate] = useState(todayISO());
-  const [equipe, setEquipe] = useState([]);
+  const [affectations, setAffectations] = useState([]);
   const [pointages, setPointages] = useState({});
   const [rows, setRows] = useState({});
   const [loading, setLoading] = useState(true);
@@ -53,6 +66,10 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
   // Lignes modifiées depuis le dernier enregistrement (ou le chargement du jour)
   const [modifie, setModifie] = useState({});
   const [error, setError] = useState('');
+  // Ouvriers de l'équipe dont aucune affectation ne couvre le jour affiché : masqués par défaut
+  const [voirHors, setVoirHors] = useState(false);
+  // Jour hors affectation : choix demandé avant d'enregistrer
+  const [horsPeriode, setHorsPeriode] = useState(null);
 
   useEffect(() => {
     setLoading(true);
@@ -60,11 +77,15 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
       .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
       .then(({ ok, j }) => {
         if (!ok || !j.success) throw new Error(j.error?.message || "Impossible de charger l'équipe");
-        setEquipe(j.data || []);
+        setAffectations(j.data || []);
       })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   }, [id]);
+
+  const equipe = useMemo(() => parOuvrier(affectations), [affectations]);
+  // Ne change que si la composition de l'équipe change (pas quand une période est étendue)
+  const cleEquipe = equipe.map((o) => o.id_ouvrier).join(',');
 
   // Pointages du jour en base, par ouvrier ; null si la lecture a échoué
   const lirePointages = useCallback(async () => {
@@ -85,13 +106,13 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
 
   // Changement de jour : toutes les lignes repartent de la base (vides si pas de pointage)
   useEffect(() => {
-    if (!equipe.length) return;
+    if (!cleEquipe) return;
     lirePointages().then((map) => {
       if (!map) return;
-      setRows(Object.fromEntries(equipe.map((o) => [o.id_ouvrier, ligneDepuis(map[o.id_ouvrier])])));
+      setRows(Object.fromEntries(cleEquipe.split(',').map((oid) => [oid, ligneDepuis(map[oid])])));
       setModifie({});
     });
-  }, [lirePointages, equipe]);
+  }, [lirePointages, cleEquipe]);
 
   const getRow = (oid) => rows[oid] || LIGNE_VIDE;
 
@@ -100,7 +121,9 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
     setModifie((prev) => ({ ...prev, [oid]: true }));
   };
 
-  const handleSave = async (oid) => {
+  // horsAffectation : réponse au choix demandé pour un jour hors affectation ('etendre' ou 'jour_seul')
+  const handleSave = async (oid, horsAffectation) => {
+    setHorsPeriode(null);
     setSaving((prev) => ({ ...prev, [oid]: true }));
     setError('');
     const row = getRow(oid);
@@ -115,10 +138,25 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
           heure_depart: row.heure_depart || null,
           statut: row.statut,
           note: row.note || null,
+          hors_affectation: horsAffectation,
         }),
       });
       const json = await res.json();
+      // Jour hors de ses périodes d'affectation : c'est à l'utilisateur de choisir
+      if (res.status === 409 && json.error?.code === 'HORS_AFFECTATION') {
+        setHorsPeriode(equipe.find((o) => o.id_ouvrier === oid) || null);
+        return;
+      }
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’enregistrement');
+      // Affectation étendue côté serveur : même calcul ici, sans recharger l'équipe
+      if (horsAffectation === 'etendre') {
+        const ouvrier = equipe.find((o) => o.id_ouvrier === oid);
+        const extension = ouvrier && extensionPourJour(ouvrier.periodes, date);
+        if (extension) {
+          setAffectations((prev) => prev.map((a) => (
+            a.id_affectation === extension.id_affectation ? { ...a, ...extension } : a)));
+        }
+      }
       // Seule la ligne enregistrée est relue : les saisies en cours sur les autres lignes restent
       const map = await lirePointages();
       if (map) {
@@ -138,6 +176,13 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
   );
   const presents = Object.values(pointages).filter((p) => p.statut === 'present' || p.statut === 'retard').length;
 
+  // Affectés ce jour-là, ou déjà pointés ce jour ; les autres membres de l'équipe sur demande
+  const estCouvert = (o) => o.periodes.some((p) => couvre(p, date));
+  const duJour = equipe.filter((o) => estCouvert(o) || pointages[o.id_ouvrier]);
+  const horsDuJour = equipe.filter((o) => !estCouvert(o) && !pointages[o.id_ouvrier]);
+  const affiches = voirHors ? [...duJour, ...horsDuJour] : duJour;
+  const affectesDuJour = equipe.filter(estCouvert).length;
+
   const btnJour = 'w-11 h-11 flex items-center justify-center rounded-lg border border-app-border-strong bg-app-surface text-app-muted hover:bg-app-hover hover:text-app-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent';
 
   return (
@@ -156,7 +201,7 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
           )}
         </div>
         <div className="sm:ml-auto flex flex-wrap items-center gap-x-6 gap-y-1 text-[15px] text-app-muted">
-          <span>Présents : <span className="font-data font-medium text-app-text">{presents} / {equipe.length}</span></span>
+          <span>Présents : <span className="font-data font-medium text-app-text">{presents} / {affectesDuJour}</span></span>
           <span className="inline-flex items-center gap-1.5"><Clock className="w-4 h-4 text-app-faint" aria-hidden="true" />Total : <span className="font-data font-medium text-app-text">{fmtHeures(totalHeures)}</span></span>
         </div>
       </div>
@@ -176,14 +221,18 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
             <span>Ouvrier</span><span>Arrivée</span><span>Départ</span><span>Statut</span><span>Note</span><span className="sr-only">Action</span>
           </div>
 
+          {duJour.length === 0 && !voirHors && (
+            <p className="px-5 py-4 text-[15px] text-app-muted">Aucun ouvrier n’est affecté à ce chantier le {fmtJour(date)}.</p>
+          )}
           <ul className="divide-y divide-app-border">
-            {equipe.map((ouvrier) => {
+            {affiches.map((ouvrier) => {
               const oid = ouvrier.id_ouvrier;
               const row = getRow(oid);
               const heures = calcHeures(row.heure_arrivee, row.heure_depart);
               const isSaving = saving[oid];
               // Déjà en base et pas retouché : la ligne est pointée
               const pointe = Boolean(pointages[oid]) && !modifie[oid];
+              const hors = !estCouvert(ouvrier);
               const pfx = `pt-${oid}`;
 
               return (
@@ -198,6 +247,9 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
                         {ouvrier.role_chantier || ouvrier.poste || '—'}
                         {heures && <span className="font-data text-app-text"> · {fmtHeures(heures)}</span>}
                       </p>
+                      {hors && (
+                        <p className="text-[13px] text-app-accent-text truncate">Hors affectation · {libellePeriode(ouvrier.periodes[0], todayISO())}</p>
+                      )}
                     </div>
                   </div>
 
@@ -240,8 +292,37 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
               );
             })}
           </ul>
+          {horsDuJour.length > 0 && (
+            <div className="px-5 py-3 border-t border-app-border bg-app-subtle">
+              <button type="button" onClick={() => setVoirHors((v) => !v)} aria-expanded={voirHors} className="text-[15px] font-semibold text-app-accent-text hover:underline">
+                {voirHors
+                  ? 'Masquer les ouvriers non affectés ce jour'
+                  : `Pointer un ouvrier de l’équipe non affecté ce jour (${horsDuJour.length})`}
+              </button>
+            </div>
+          )}
         </div>
       )}
+
+      <Modal isOpen={Boolean(horsPeriode)} onClose={() => setHorsPeriode(null)} title="Jour hors affectation" size="sm">
+        {horsPeriode && (
+          <div className="space-y-4">
+            <p className="text-[15px] text-app-text">
+              <strong className="font-semibold">{horsPeriode.prenom} {horsPeriode.nom}</strong> n’est pas affecté à ce chantier
+              le {fmtJour(date)}. Affectation : {horsPeriode.periodes.map((p) => libellePeriode(p, todayISO())).join(' ; ')}.
+            </p>
+            <ul className="space-y-1 text-[14px] text-app-muted">
+              <li><strong className="font-semibold text-app-text">Étendre son affectation</strong> : la période est prolongée jusqu’à ce jour (ou avancée à ce jour), il fait partie de l’équipe ce jour-là.</li>
+              <li><strong className="font-semibold text-app-text">Ce jour seulement</strong> : le pointage est enregistré, l’affectation ne change pas.</li>
+            </ul>
+            <div className="flex flex-col sm:flex-row sm:justify-end gap-3 pt-2">
+              <button type="button" onClick={() => setHorsPeriode(null)} className="btn btn-soft">Annuler</button>
+              <button type="button" onClick={() => handleSave(horsPeriode.id_ouvrier, 'jour_seul')} className="btn btn-soft">Ce jour seulement</button>
+              <button type="button" onClick={() => handleSave(horsPeriode.id_ouvrier, 'etendre')} className="btn btn-primary">Étendre son affectation</button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </>
   );
 }
