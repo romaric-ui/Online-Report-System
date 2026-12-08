@@ -25,7 +25,7 @@ const ONGLETS = [
   { cle: 'securite',     label: 'Sécurité' },
   { cle: 'documents',    label: 'Documents' },
   { cle: 'chat',         label: 'Discussion' },
-  { cle: 'rapport-auto', label: 'Rapport' },
+  { cle: 'rapport-auto', label: 'Rapports', droit: 'redigerRapport' },
 ];
 
 export default function ChantierLayout({ children }) {

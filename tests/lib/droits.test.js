@@ -10,6 +10,8 @@ const ATTENDU = {
   suivreBudget: [1, 2, 3],
   gererBudget: [1],
   pointer: [1, 2, 3],
+  redigerRapport: [1, 2, 3],
+  validerRapport: [1, 2],
 };
 
 describe('DROITS', () => {
