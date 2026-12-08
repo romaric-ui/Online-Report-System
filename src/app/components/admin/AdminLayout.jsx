@@ -5,13 +5,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { BarChart3, Users, FileText, MessageSquare, LogOut, Menu, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { BarChart3, Users, MessageSquare, LogOut, Menu, ShieldCheck, ShieldAlert } from 'lucide-react';
 import ThemeToggle from '../ThemeToggle';
 
 const LIENS = [
   { label: 'Tableau de bord', icon: BarChart3,     href: '/admin/dashboard' },
   { label: 'Utilisateurs',    icon: Users,         href: '/admin/users' },
-  { label: 'Rapports',        icon: FileText,      href: '/admin/reports',  compteur: 'rapports' },
   { label: 'Messages',        icon: MessageSquare, href: '/admin/messages', compteur: 'messages' },
   { label: 'Journal de sécurité', icon: ShieldAlert, href: '/admin/journal' },
 ];
@@ -110,7 +109,7 @@ function AdminSidebar({ onNavigate, compteurs }) {
 
 export default function AdminLayout({ children }) {
   const [menuOuvert, setMenuOuvert] = useState(false);
-  const [compteurs, setCompteurs] = useState({ rapports: 0, messages: 0 });
+  const [compteurs, setCompteurs] = useState({ messages: 0 });
 
   const charger = useCallback(async () => {
     try {
@@ -118,7 +117,7 @@ export default function AdminLayout({ children }) {
       if (!res.ok) return;
       const json = await res.json();
       if (!json.success) return;
-      setCompteurs({ rapports: json.data.reports?.pending || 0, messages: json.data.messages?.unread || 0 });
+      setCompteurs({ messages: json.data.messages?.unread || 0 });
     } catch {
       // Compteurs facultatifs : la navigation reste utilisable sans eux
     }

@@ -1,27 +1,27 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../auth/[...nextauth]/options';
 import { reportRepo } from '../../../../lib/repositories/report.repository.js';
-import { successResponse, createdResponse, errorResponse } from '../../../../lib/api-response.js';
-import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../lib/errors/index.js';
-import { jourLocal } from '../../../../lib/dates.js';
+import { apiHandler, successResponse, createdResponse } from '../../../../lib/api-response.js';
+import { requireRole, verifyChantierAcces, filtreChantiersVisibles } from '../../../../lib/tenant.js';
+import { DROITS } from '../../../../lib/droits.js';
+import { validateId } from '../../../../lib/security.js';
+import { nettoyerFormulaire, champsManquants, versColonnes } from '../../../../lib/rapport-inspection.js';
+import { valideursDuChantier, nomComplet } from '../../../../lib/rapport-chantier.js';
+import { exigerCompteRapports } from '../../../../lib/acces-rapport.js';
+import { sendRapportAValiderEmail } from '../../../../lib/email-service.js';
+import { ValidationError } from '../../../../lib/errors/index.js';
+
+// Rapports d'inspection (formulaire ReportForm).
+// Compte particulier : ses rapports, sans validation. Membre d'une entreprise : rapports rattachés à un
+// chantier, soumis à la validation d'un chef affecté ou de l'admin (POST /api/reports/[id]/decision).
 
 const LIMITE_GRATUIT = 1; // 1 rapport gratuit pour le plan particulier gratuit
-
-const apiHandler = (handler) => async (request, context) => {
-  try {
-    return await handler(request, context);
-  } catch (error) {
-    return errorResponse(error, request);
-  }
-};
 
 /**
  * Vérifie si un utilisateur particulier (sans entreprise) peut créer un rapport.
  * Approche COUNT dynamique : source de vérité = table Rapport.
- * Pas de colonne nb_rapports_inspection → pas de désynchro possible.
  */
 async function checkLimiteParticulier(userId) {
-  // Récupérer le plan et la date d'expiration
   const userRows = await reportRepo.raw(
     `SELECT abonnement_particulier, abonnement_particulier_expire_at
      FROM Utilisateur WHERE id_utilisateur = ? LIMIT 1`,
@@ -35,16 +35,9 @@ async function checkLimiteParticulier(userId) {
     && user.abonnement_particulier_expire_at
     && new Date(user.abonnement_particulier_expire_at) > new Date();
 
-  // Abonné pro → pas de limite
   if (isAbonne) return { bloque: false };
 
-  // Compter les rapports existants (COUNT depuis la table = toujours exact)
-  const countRows = await reportRepo.raw(
-    `SELECT COUNT(*) AS total FROM Rapport WHERE id_utilisateur = ?`,
-    [userId]
-  );
-  const total = Number(countRows[0]?.total ?? 0);
-
+  const total = Number(await reportRepo.countByUser(userId));
   if (total >= LIMITE_GRATUIT) {
     return {
       bloque: true,
@@ -56,137 +49,108 @@ async function checkLimiteParticulier(userId) {
   return { bloque: false };
 }
 
-async function handleGET() {
+function idChantier(valeur) {
+  const v = validateId(valeur, 'ID chantier');
+  if (!v.isValid) throw new ValidationError('Choisissez le chantier du rapport');
+  return v.value;
+}
+
+// Colonnes de la liste : ni photos ni tableaux, chargés à l'ouverture d'un rapport
+const COLONNES_LISTE = `r.id_rapport, r.numero_affaire, r.numero_rapport, r.nom_chantier, r.adresse_chantier,
+  r.date_visite, r.phase, r.date_creation, r.date_modification, r.id_utilisateur`;
+
+async function handleGET(request) {
   const session = await getServerSession(authOptions);
-  if (!session) throw new AuthenticationError('Non authentifié');
+  exigerCompteRapports(session);
+  const userId = parseInt(session.user.id, 10);
+  const entrepriseId = parseInt(session.user.entrepriseId, 10);
 
-  const reports = await reportRepo.raw(
-    `SELECT r.*, u.nom AS createur_nom, u.prenom AS createur_prenom
+  if (!entrepriseId) {
+    const rapports = await reportRepo.raw(
+      `SELECT ${COLONNES_LISTE} FROM Rapport r WHERE r.id_utilisateur = ? ORDER BY r.date_creation DESC`,
+      [userId]
+    );
+    return successResponse(rapports);
+  }
+
+  requireRole(session, DROITS.redigerRapport);
+  const { searchParams } = new URL(request.url);
+  const params = [entrepriseId, userId];
+  let parChantier = '';
+  if (searchParams.get('chantier')) {
+    parChantier = ' AND r.id_chantier = ?';
+    params.push(idChantier(searchParams.get('chantier')));
+  }
+
+  // Rapports de l'entreprise sur les chantiers visibles (chef : les siens), et ses propres rapports
+  const rapports = await reportRepo.raw(
+    `SELECT ${COLONNES_LISTE}, r.id_chantier, r.statut, r.commentaire_admin, r.date_validation,
+       c.nom AS chantier_nom, u.prenom AS auteur_prenom, u.nom AS auteur_nom,
+       v.prenom AS validateur_prenom, v.nom AS validateur_nom
      FROM Rapport r
-     JOIN Utilisateur u ON r.id_utilisateur = u.id_utilisateur
-     WHERE r.id_utilisateur = ?
+     JOIN Utilisateur u ON u.id_utilisateur = r.id_utilisateur
+     LEFT JOIN Chantier c ON c.id_chantier = r.id_chantier
+     LEFT JOIN Utilisateur v ON v.id_utilisateur = r.id_validateur
+     WHERE ((r.id_entreprise = ?${filtreChantiersVisibles(session, 'r.id_chantier')}) OR r.id_utilisateur = ?)${parChantier}
      ORDER BY r.date_creation DESC`,
-    [session.user.id]
+    params
   );
-
-  return successResponse(reports);
+  return successResponse(rapports);
 }
 
 async function handlePOST(request) {
   const session = await getServerSession(authOptions);
-  if (!session) throw new AuthenticationError('Non authentifié');
+  exigerCompteRapports(session);
+  const userId = parseInt(session.user.id, 10);
+  const entrepriseId = parseInt(session.user.entrepriseId, 10);
 
-  const body = await request.json();
-  const {
-    numero_affaire, numero_rapport, nom_chantier, adresse_chantier,
-    date_visite, phase, equipe_presente, materiel_utilise,
-    objectifs_limites, deroulement, investigation, autres_points,
-    conclusion, photo_couverture,
-  } = body;
+  const body = await request.json().catch(() => ({}));
+  if (!body.formulaire || typeof body.formulaire !== 'object') throw new ValidationError('Formulaire du rapport manquant');
+  const formulaire = nettoyerFormulaire(body.formulaire);
+  const manquants = champsManquants(formulaire);
+  if (manquants.length) throw new ValidationError(`Champs obligatoires manquants : ${manquants.join(', ')}`);
 
-  if (!numero_affaire || !numero_rapport || !nom_chantier) {
-    throw new ValidationError('Champs obligatoires manquants');
-  }
-
-  // Vérifier la limite pour les comptes particuliers (sans entreprise)
-  if (!session.user.entrepriseId) {
-    const limite = await checkLimiteParticulier(session.user.id);
+  // Compte particulier : pas de chantier ni de validation, limite du plan gratuit
+  if (!entrepriseId) {
+    const limite = await checkLimiteParticulier(userId);
     if (limite.bloque) {
       return new Response(
         JSON.stringify({ success: false, paywall: limite.paywall ?? false, message: limite.message ?? 'Accès refusé' }),
         { status: 402, headers: { 'Content-Type': 'application/json' } }
       );
     }
+    const rapport = await reportRepo.create({ id_utilisateur: userId, ...versColonnes(formulaire), statut: null });
+    return createdResponse({ message: 'Rapport créé avec succès', id_rapport: rapport.id_rapport });
   }
 
-  const report = await reportRepo.create({
-    id_utilisateur: session.user.id,
-    numero_affaire,
-    numero_rapport,
-    nom_chantier,
-    adresse_chantier: adresse_chantier || null,
-    date_visite: date_visite || jourLocal(),
-    phase: phase || 'Réservé',
-    equipe_presente: equipe_presente ? JSON.stringify(equipe_presente) : null,
-    materiel_utilise: materiel_utilise ? JSON.stringify(materiel_utilise) : null,
-    objectifs_limites: objectifs_limites || null,
-    deroulement: deroulement || null,
-    investigation: investigation ? JSON.stringify(investigation) : null,
-    autres_points: autres_points ? JSON.stringify(autres_points) : null,
-    conclusion: conclusion || null,
-    photo_couverture: photo_couverture || null,
+  requireRole(session, DROITS.redigerRapport);
+  const chantierId = idChantier(body.id_chantier);
+  const chantier = await verifyChantierAcces(chantierId, session);
+  const rapport = await reportRepo.create({
+    id_utilisateur: userId,
+    id_entreprise: entrepriseId,
+    id_chantier: chantierId,
+    ...versColonnes(formulaire, chantier.nom),
     statut: 'en_attente',
   });
 
-  // ✅ Plus d'UPDATE nb_rapports_inspection — COUNT dynamique fait foi
+  const valideurs = await valideursDuChantier(chantierId, entrepriseId, userId);
+  const envois = await Promise.all(valideurs.map((v) => sendRapportAValiderEmail({
+    to: v.email,
+    nomDestinataire: nomComplet(v),
+    nomChantier: chantier.nom,
+    numeroRapport: formulaire.noRapport,
+    auteur: nomComplet(session.user),
+    chemin: `/reports/${rapport.id_rapport}`,
+  })));
 
-  return createdResponse({ message: 'Rapport créé avec succès', id_rapport: report.id_rapport });
-}
-
-async function handlePUT(request) {
-  const session = await getServerSession(authOptions);
-  if (!session) throw new AuthenticationError('Non authentifié');
-
-  const body = await request.json();
-  const { id_rapport, ...updateData } = body;
-
-  if (!id_rapport) throw new ValidationError('ID rapport manquant');
-
-  const report = await reportRepo.findById(id_rapport);
-  if (report.id_utilisateur !== parseInt(session.user.id, 10)) {
-    throw new AuthorizationError('Non autorisé à modifier ce rapport');
-  }
-
-  const ALLOWED_COLUMNS = new Set([
-    'numero_affaire', 'numero_rapport', 'nom_chantier', 'adresse_chantier',
-    'date_visite', 'phase', 'equipe_presente', 'materiel_utilise',
-    'objectifs_limites', 'deroulement', 'investigation', 'autres_points',
-    'conclusion', 'photo_couverture', 'titre', 'description',
-  ]);
-  // `statut` n'est jamais modifiable par l'auteur : seule l'administration valide ou rejette
-
-  const fields = Object.keys(updateData).filter(
-    (key) => updateData[key] !== undefined && ALLOWED_COLUMNS.has(key)
-  );
-
-  if (fields.length === 0) throw new ValidationError('Aucune donnée valide à mettre à jour');
-
-  const sanitizedData = {};
-  fields.forEach((field) => {
-    sanitizedData[field] = typeof updateData[field] === 'object'
-      ? JSON.stringify(updateData[field])
-      : updateData[field];
+  return createdResponse({
+    message: 'Rapport soumis à validation',
+    id_rapport: rapport.id_rapport,
+    valideurs: valideurs.length,
+    valideurs_prevenus: envois.filter((e) => e.success).length,
   });
-  // Un rapport modifié repart en attente de validation
-  sanitizedData.statut = 'en_attente';
-
-  await reportRepo.update(id_rapport, sanitizedData);
-
-  return successResponse({ message: 'Rapport modifié avec succès' });
-}
-
-async function handleDELETE(request) {
-  const session = await getServerSession(authOptions);
-  if (!session) throw new AuthenticationError('Non authentifié');
-
-  const { searchParams } = new URL(request.url);
-  const id_rapport = searchParams.get('id');
-
-  if (!id_rapport) throw new ValidationError('ID rapport manquant');
-
-  const report = await reportRepo.findById(id_rapport);
-  if (report.id_utilisateur !== parseInt(session.user.id, 10)) {
-    throw new AuthorizationError('Non autorisé à supprimer ce rapport');
-  }
-
-  await reportRepo.delete(id_rapport);
-
-  // ✅ Plus de décrémentation nb_rapports_inspection — COUNT dynamique fait foi
-
-  return successResponse({ message: 'Rapport supprimé avec succès' });
 }
 
 export const GET = apiHandler(handleGET);
 export const POST = apiHandler(handlePOST);
-export const PUT = apiHandler(handlePUT);
-export const DELETE = apiHandler(handleDELETE);

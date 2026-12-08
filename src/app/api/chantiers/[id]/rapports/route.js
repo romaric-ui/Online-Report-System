@@ -3,9 +3,9 @@ import { authOptions } from '../../../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../../../lib/repositories/chantier.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
-import { DROITS, ROLES_LIMITES_AUX_CHANTIERS } from '../../../../../../lib/droits.js';
+import { DROITS } from '../../../../../../lib/droits.js';
 import {
-  donneesRapport, lirePeriode, lireSections, lireJson, libellePeriodeRapport, nomComplet,
+  donneesRapport, lirePeriode, lireSections, lireJson, libellePeriodeRapport, nomComplet, valideursDuChantier,
 } from '../../../../../../lib/rapport-chantier.js';
 import { sendRapportAValiderEmail } from '../../../../../../lib/email-service.js';
 import { AuthenticationError } from '../../../../../../lib/errors/index.js';
@@ -58,15 +58,7 @@ async function handlePOST(request, { params }) {
   );
 
   // Ceux qui peuvent valider : admins de l'entreprise, chefs affectés à ce chantier ; pas l'auteur
-  const valideurs = await chantierRepo.raw(
-    `SELECT u.email, u.prenom, u.nom
-     FROM Utilisateur u
-     WHERE u.id_entreprise = ? AND u.statut != 'bloque' AND u.id_utilisateur != ?
-       AND u.id_role_entreprise IN (?)
-       AND (u.id_role_entreprise NOT IN (?)
-         OR u.id_utilisateur IN (SELECT id_utilisateur FROM ChantierMembre WHERE id_chantier = ?))`,
-    [entrepriseId, auteurId, DROITS.validerRapport, ROLES_LIMITES_AUX_CHANTIERS, chantierId]
-  );
+  const valideurs = await valideursDuChantier(chantierId, entrepriseId, auteurId);
   const envois = await Promise.all(valideurs.map((v) => sendRapportAValiderEmail({
     to: v.email,
     nomDestinataire: nomComplet(v),

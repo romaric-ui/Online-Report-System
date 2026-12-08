@@ -63,8 +63,9 @@ CREATE TABLE IF NOT EXISTS Rapport (
   investigation       JSON          DEFAULT NULL,
   autres_points       JSON          DEFAULT NULL,
   conclusion          TEXT          DEFAULT NULL,
+  formulaire          JSON          DEFAULT NULL,          -- champs du formulaire sans colonne propre (023)
   photo_couverture    LONGTEXT      DEFAULT NULL,
-  statut              VARCHAR(20)   DEFAULT 'en_attente',
+  statut              VARCHAR(20)   DEFAULT 'en_attente',  -- NULL pour un compte particulier (023)
   titre               VARCHAR(255)  DEFAULT NULL,
   description         TEXT          DEFAULT NULL,
   fichier_pdf         LONGTEXT      DEFAULT NULL,

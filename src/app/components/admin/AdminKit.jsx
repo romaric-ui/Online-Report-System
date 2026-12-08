@@ -4,14 +4,6 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Modal from '../Modal';
 import { Alerte } from '../app/AppKit';
 
-// Valeurs de Rapport.statut (NULL = en attente)
-export const STATUT_RAPPORT = {
-  en_attente: { label: 'En attente', ton: 'attente' },
-  valide:     { label: 'Validé',     ton: 'ok' },
-  rejete:     { label: 'Rejeté',     ton: 'alerte' },
-};
-export const statutRapport = (s) => STATUT_RAPPORT[s || 'en_attente'] || { label: s, ton: 'neutre' };
-
 // Valeurs de l'ENUM Message.statut
 export const STATUT_MESSAGE = {
   non_lu:  { label: 'Non lu',  ton: 'cours' },

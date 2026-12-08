@@ -23,6 +23,7 @@ const ADMIN_GROUPS = [
   { title: 'Suivi', links: [
     { label: 'Mes projets',   icon: LayoutDashboard, href: '/dashboard-projet' },
     { label: 'Mes chantiers', icon: Building2,       href: '/chantiers', ajoutChantier: true },
+    { label: 'Rapports d’inspection', icon: FileText, href: '/dashboard', droit: 'redigerRapport' },
   ] },
   { title: 'Ressources', links: [
     { label: 'Ouvriers', icon: Users,  href: '/equipes' },
@@ -43,6 +44,7 @@ const USER_GROUPS = [
   { title: 'Suivi', links: [
     { label: 'Mes projets',   icon: LayoutDashboard, href: '/dashboard-projet' },
     { label: 'Mes chantiers', icon: Building2,       href: '/chantiers', ajoutChantier: true },
+    { label: 'Rapports d’inspection', icon: FileText, href: '/dashboard', droit: 'redigerRapport' },
   ] },
   { title: 'Ressources', links: [
     { label: 'Ouvriers', icon: Users,  href: '/equipes' },

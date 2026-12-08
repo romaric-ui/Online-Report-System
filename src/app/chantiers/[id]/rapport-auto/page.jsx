@@ -1,9 +1,10 @@
 'use client';
 
 import { use, useEffect, useState, useCallback } from 'react';
+import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import {
-  FileBarChart, Download, Clock, Users, ShieldCheck, AlertTriangle, Loader2, Send, Eye, CheckCircle, XCircle, Trash2, X,
+  FileBarChart, Download, Clock, Users, ShieldCheck, AlertTriangle, Loader2, Send, Eye, Trash2, X, Plus,
 } from 'lucide-react';
 import StatutBadge from '../../../components/StatutBadge';
 import Modal from '../../../components/Modal';
@@ -11,18 +12,16 @@ import { GRAVITE, TYPE_INCIDENT } from '../../../components/chantier/HseKit';
 import {
   Alerte, Champ, EnTetePage, EtatVide, GrilleKpi, Kpi, Panneau, Pastille, Progression, dateSaisie, useDroits,
 } from '../../../components/app/AppKit';
+import {
+  STATUT_RAPPORT, statutRapport, nomPersonne, BoutonsDecision, FenetreDecision, envoyerDecision,
+} from '../../../components/rapports/RapportsKit';
 
 // Rapports de chantier : le conducteur, le chef ou l'admin génère le rapport d'une période et le soumet ;
 // les chefs affectés et l'admin le valident ou le rejettent (jamais l'auteur). Contenu figé à la soumission.
+// En dessous, les rapports d'inspection rattachés au chantier (formulaire, /reports).
 
 const STATUT_LABELS  = { planifie:'Planifié', en_cours:'En cours', en_pause:'En pause', termine:'Terminé', annule:'Annulé' };
 const TACHE_STATUT_LABELS = { a_faire:'À faire', en_cours:'En cours', en_attente:'En attente', termine:'Terminé' };
-
-const STATUT_RAPPORT = {
-  en_attente: { label: 'En attente de validation', court: 'En attente', ton: 'attente' },
-  valide:     { label: 'Validé', court: 'Validé', ton: 'ok' },
-  rejete:     { label: 'Rejeté', court: 'Rejeté', ton: 'alerte' },
-};
 
 const SECTIONS = [
   { key: 'journal', label: 'Journal' },
@@ -50,7 +49,7 @@ function fmtDate(d) {
   const x = typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00`) : new Date(d);
   return x.toLocaleDateString('fr-FR');
 }
-const nom = (prenom, nomFamille) => [prenom, nomFamille].filter(Boolean).join(' ') || 'Compte supprimé';
+const nom = nomPersonne;
 const periodeDe = (r) => `${fmtDate(r.date_debut)} → ${fmtDate(r.date_fin)}`;
 function hexToRgb(hex) {
   const h = (hex || '#2563eb').replace('#', '');
@@ -423,9 +422,8 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
   const [error, setError]         = useState('');
   const [succes, setSucces]       = useState('');
   const [decision, setDecision]   = useState(null); // { rapport, type: 'valide' | 'rejete' }
-  const [commentaire, setCommentaire] = useState('');
-  const [decisionErreur, setDecisionErreur] = useState('');
   const [enCours, setEnCours]     = useState(false);
+  const [inspections, setInspections] = useState([]);
   const [aSupprimer, setASupprimer] = useState(null);
   // La couleur de l'entreprise ne sert qu'au PDF : l'écran garde les couleurs de l'app
   const [branding, setBranding]   = useState({ couleur_principale: '#2563eb', nom: '', logo_url: '', pied_page_rapport: '' });
@@ -448,11 +446,15 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
   useEffect(() => {
     if (!peut('redigerRapport')) return;
     chargerRapports();
+    fetch(`/api/reports?chantier=${id}`)
+      .then((r) => r.json())
+      .then((json) => { if (json.success) setInspections(json.data); })
+      .catch(() => {});
     fetch('/api/parametres')
       .then((r) => r.json())
       .then((json) => { if (json.success && json.data) setBranding(json.data); })
       .catch(() => {});
-  }, [peut, chargerRapports]);
+  }, [id, peut, chargerRapports]);
 
   // Un aperçu ne vaut que pour la période et les sections choisies : le modifier l'efface
   const changerPeriode = (debut, fin) => {
@@ -542,37 +544,14 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
   const peutValider = (r) => peut('validerRapport') && r.statut === 'en_attente' && Number(r.id_auteur) !== moi;
   const peutSupprimer = (r) => Number(r.id_auteur) === moi && r.statut !== 'valide';
 
-  const ouvrirDecision = (rapport, type) => { setDecision({ rapport, type }); setCommentaire(''); setDecisionErreur(''); };
-  const fermerDecision = () => { if (!enCours) setDecision(null); };
-
-  const confirmerDecision = async (e) => {
-    e.preventDefault();
-    if (decision.type === 'rejete' && !commentaire.trim()) {
-      setDecisionErreur('Indiquez la raison du rejet : elle est envoyée à l’auteur.');
-      return;
-    }
-    setEnCours(true); setDecisionErreur('');
-    try {
-      const res = await fetch(`/api/chantiers/${id}/rapports/${decision.rapport.id_rapport_chantier}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ statut: decision.type, commentaire: commentaire.trim() }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Le rapport n’a pas pu être traité.');
-      const verbe = decision.type === 'valide' ? 'validé' : 'rejeté';
-      setSucces(json.data?.emailEnvoye
-        ? `Rapport ${verbe}. Son auteur a été prévenu par email.`
-        : `Rapport ${verbe}. L’email à son auteur n’a pas pu être envoyé.`);
-      const traite = decision.rapport.id_rapport_chantier;
-      setDecision(null);
-      await chargerRapports();
-      if (affiche?.rapport?.id_rapport_chantier === traite) await voir({ id_rapport_chantier: traite }, { garderMessages: true });
-    } catch (err) {
-      setDecisionErreur(err.message || 'Erreur inattendue');
-    } finally {
-      setEnCours(false);
-    }
+  // Erreur levée : affichée dans la fenêtre de décision, qui reste ouverte
+  const decider = async (commentaire) => {
+    const traite = decision.rapport.id_rapport_chantier;
+    const message = await envoyerDecision(`/api/chantiers/${id}/rapports/${traite}`, 'PUT', decision.type, commentaire);
+    setError(''); setSucces(message);
+    setDecision(null);
+    await chargerRapports();
+    if (affiche?.rapport?.id_rapport_chantier === traite) await voir({ id_rapport_chantier: traite }, { garderMessages: true });
   };
 
   const confirmerSuppression = async () => {
@@ -604,14 +583,7 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
   }
 
   const boutonsDecision = (r) => peutValider(r) && (
-    <>
-      <button type="button" onClick={() => ouvrirDecision(r, 'rejete')} className="btn btn-soft">
-        <XCircle className="w-4 h-4" aria-hidden="true" /> Rejeter
-      </button>
-      <button type="button" onClick={() => ouvrirDecision(r, 'valide')} className="btn btn-primary">
-        <CheckCircle className="w-4 h-4" aria-hidden="true" /> Valider
-      </button>
-    </>
+    <BoutonsDecision onDecider={(type) => setDecision({ rapport: r, type })} />
   );
 
   const soumis = affiche?.rapport;
@@ -623,7 +595,7 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
       {error && <div className="mb-6"><Alerte>{error}</Alerte></div>}
       {succes && <div className="mb-6"><Alerte ton="succes">{succes}</Alerte></div>}
 
-      <Panneau titre="Rapports soumis" compteur={rapports.length} className="mb-6" corps={false}>
+      <Panneau titre="Rapports de période" compteur={rapports.length} className="mb-6" corps={false}>
         {chargement ? (
           <p className="px-5 py-4 text-[15px] text-app-muted">Chargement…</p>
         ) : rapports.length === 0 ? (
@@ -667,7 +639,40 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
         )}
       </Panneau>
 
-      <Panneau titre="Nouveau rapport" className="mb-6">
+      <Panneau titre="Rapports d’inspection" compteur={inspections.length} className="mb-6" corps={false}
+        action={(
+          <Link href={`/reports/new?chantier=${id}`} className="btn btn-soft">
+            <Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle inspection
+          </Link>
+        )}>
+        {inspections.length === 0 ? (
+          <p className="px-5 py-4 text-[15px] text-app-muted">Aucun rapport d’inspection pour ce chantier.</p>
+        ) : (
+          <ul className="divide-y divide-app-border">
+            {inspections.map((r) => {
+              const st = statutRapport(r.statut);
+              return (
+                <li key={r.id_rapport} className="flex flex-col sm:flex-row sm:items-center gap-3 px-5 py-4">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-data text-[15px] font-semibold text-app-text">N° {r.numero_rapport || '—'}</span>
+                      <Pastille ton={st.ton}>{st.court}</Pastille>
+                    </div>
+                    <p className="mt-1 text-[15px] text-app-muted">
+                      Visite du {fmtDate(r.date_visite)} · rédigé par {nom(r.auteur_prenom, r.auteur_nom)}
+                    </p>
+                  </div>
+                  <Link href={`/reports/${r.id_rapport}`} className="btn btn-soft shrink-0">
+                    <Eye className="w-4 h-4" aria-hidden="true" /> Voir
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panneau>
+
+      <Panneau titre="Nouveau rapport de période" className="mb-6">
         <div className="flex flex-wrap gap-2 mb-5">
           {PERIODES.map(({ label, days, month }) => (
             <button key={label} type="button" onClick={() => setRaccourci(days, month)}
@@ -756,29 +761,12 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
         </div>
       )}
 
-      {/* Validation ou rejet */}
-      <Modal isOpen={!!decision} onClose={fermerDecision} title={decision?.type === 'valide' ? 'Valider le rapport' : 'Rejeter le rapport'} size="md">
-        {decision && (
-          <form onSubmit={confirmerDecision} noValidate className="space-y-4">
-            <Alerte>{decisionErreur}</Alerte>
-            <p className="text-[15px] text-app-muted">
-              <span className="font-data text-app-text">{periodeDe(decision.rapport)}</span>
-              {' · '}rédigé par {nom(decision.rapport.auteur_prenom, decision.rapport.auteur_nom)}
-            </p>
-            <Champ label={decision.type === 'rejete' ? 'Raison du rejet *' : 'Commentaire (facultatif)'} htmlFor="rc-commentaire"
-              aide="Ce texte est envoyé à l’auteur par email.">
-              <textarea id="rc-commentaire" rows={4} value={commentaire} onChange={(e) => { setCommentaire(e.target.value); setDecisionErreur(''); }}
-                maxLength={2000} className="textarea-neu" autoFocus />
-            </Champ>
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
-              <button type="button" onClick={fermerDecision} disabled={enCours} className="btn btn-soft">Annuler</button>
-              <button type="submit" disabled={enCours} className={decision.type === 'valide' ? 'btn btn-primary' : 'btn btn-danger'}>
-                {enCours ? 'Traitement…' : decision.type === 'valide' ? 'Valider le rapport' : 'Rejeter le rapport'}
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      <FenetreDecision
+        type={decision?.type}
+        resume={decision && `${periodeDe(decision.rapport)} · rédigé par ${nom(decision.rapport.auteur_prenom, decision.rapport.auteur_nom)}`}
+        onFermer={() => setDecision(null)}
+        onConfirmer={decider}
+      />
 
       <Modal isOpen={!!aSupprimer} onClose={() => !enCours && setASupprimer(null)} title="Supprimer le rapport" size="sm">
         <p className="text-[15px] text-app-text">

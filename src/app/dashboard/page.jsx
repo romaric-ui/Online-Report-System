@@ -1,21 +1,23 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
-  FileText, Plus, Eye, Edit2, Trash2, Calendar, Clock, Building, Search,
+  FileText, Plus, Eye, Edit2, Trash2, Calendar, Clock, Building, Search, User,
   ChevronLeft, ChevronRight, CheckCircle, XCircle, Lock, Zap,
 } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import Modal from '../components/Modal';
 import FenetreAbonnement from '../components/app/FenetreAbonnement';
-import { Alerte, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, Pastille } from '../components/app/AppKit';
+import { Alerte, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, Pastille, useDroits } from '../components/app/AppKit';
+import {
+  statutRapport, nomPersonne, BoutonsDecision, FenetreDecision, envoyerDecision,
+} from '../components/rapports/RapportsKit';
 
-const STATUT_RAPPORT = {
-  valide:     { label: 'Validé',     ton: 'ok' },
-  en_attente: { label: 'En attente', ton: 'attente' },
-  rejete:     { label: 'Rejeté',     ton: 'alerte' },
-};
+// Rapports d'inspection. Compte particulier : ses rapports, sans validation.
+// Membre d'une entreprise : rapports des chantiers qu'il voit (chef : les siens), validés par un chef
+// affecté ou l'admin, jamais par leur auteur.
 
 const AVANTAGES_PRO = [
   'Rapports d’inspection illimités',
@@ -26,133 +28,122 @@ const AVANTAGES_PRO = [
   'Assistance prioritaire',
 ];
 
+const PAR_PAGE = 6;
 const dateFr = (d) => (d ? new Date(d).toLocaleDateString('fr-FR') : '—');
 
 export default function UserDashboard() {
   const { data: session, status } = useSession();
   const router = useRouter();
+  const peut = useDroits();
 
   const [reports, setReports] = useState([]);
-  const [filteredReports, setFilteredReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [succes, setSucces] = useState('');
   const [limiteInfo, setLimiteInfo] = useState(null);
 
-  // Pagination
   const [currentPage, setCurrentPage] = useState(1);
-  const [reportsPerPage] = useState(6);
-
-  // Recherche et filtres
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [sortBy, setSortBy] = useState('date_desc');
 
-  // Modales
   const [selectedReport, setSelectedReport] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [showPaywall, setShowPaywall] = useState(false);
+  const [decision, setDecision] = useState(null); // { rapport, type }
 
-  useEffect(() => {
-    if (status === 'unauthenticated') {
-      router.push('/');
-    }
-    if (status === 'authenticated') {
-      if (session?.user?.role === 'admin') {
-        router.push('/admin/dashboard');
-        return;
-      }
-      if (session?.user?.roleEntreprise === 1) {
-        router.push('/dashboard-projet');
-        return;
-      }
-      fetchReports();
-      if (!session?.user?.entrepriseId) {
-        fetchLimite();
-      }
-    }
-  }, [status, router, session]);
+  const userId = Number(session?.user?.id);
+  const membre = Boolean(session?.user?.entrepriseId);
 
-  useEffect(() => {
-    let filtered = [...reports];
-    if (searchTerm) {
-      filtered = filtered.filter(report =>
-        report.nom_chantier?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        report.numero_affaire?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        report.numero_rapport?.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-    }
-    if (statusFilter !== 'all') {
-      filtered = filtered.filter(report => report.statut === statusFilter);
-    }
-    switch (sortBy) {
-      case 'date_desc': filtered.sort((a, b) => new Date(b.date_creation) - new Date(a.date_creation)); break;
-      case 'date_asc': filtered.sort((a, b) => new Date(a.date_creation) - new Date(b.date_creation)); break;
-      case 'name_asc': filtered.sort((a, b) => (a.nom_chantier || '').localeCompare(b.nom_chantier || '')); break;
-      case 'name_desc': filtered.sort((a, b) => (b.nom_chantier || '').localeCompare(a.nom_chantier || '')); break;
-    }
-    setFilteredReports(filtered);
-    setCurrentPage(1);
-  }, [reports, searchTerm, statusFilter, sortBy]);
-
-  const fetchReports = async () => {
+  const fetchReports = useCallback(async () => {
     try {
       setLoading(true);
       const response = await fetch('/api/reports');
-      if (!response.ok) throw new Error('Erreur lors du chargement');
-      const data = await response.json();
-      setReports(data.reports || []);
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors du chargement des rapports');
+      setReports(Array.isArray(json.data) ? json.data : []);
     } catch (err) {
-      setError('Erreur lors du chargement des rapports');
+      setError(err.message || 'Erreur lors du chargement des rapports');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const fetchLimite = async () => {
-    try {
-      const res = await fetch('/api/reports/check-limite');
-      const json = await res.json();
-      if (json.success) setLimiteInfo(json.data);
-    } catch {}
-  };
+  useEffect(() => {
+    if (status === 'unauthenticated') { router.push('/'); return; }
+    if (status !== 'authenticated') return;
+    if (session?.user?.role === 'admin') { router.push('/admin/dashboard'); return; }
+    // Membre sans rapports (ni rédaction ni validation) : ses projets
+    if (session?.user?.entrepriseId && !peut('redigerRapport')) { router.replace('/dashboard-projet'); return; }
+    fetchReports();
+    if (!session?.user?.entrepriseId) {
+      fetch('/api/reports/check-limite')
+        .then((r) => r.json())
+        .then((json) => { if (json.success) setLimiteInfo(json.data); })
+        .catch(() => {});
+    }
+  }, [status, router, session, peut, fetchReports]);
+
+  const filteredReports = useMemo(() => {
+    const terme = searchTerm.toLowerCase();
+    const filtered = reports.filter((r) => (
+      (!terme || [r.nom_chantier, r.chantier_nom, r.numero_affaire, r.numero_rapport]
+        .some((v) => v?.toLowerCase().includes(terme)))
+      && (statusFilter === 'all' || r.statut === statusFilter)
+    ));
+    const nomDe = (r) => r.chantier_nom || r.nom_chantier || '';
+    switch (sortBy) {
+      case 'date_asc': filtered.sort((a, b) => new Date(a.date_creation) - new Date(b.date_creation)); break;
+      case 'name_asc': filtered.sort((a, b) => nomDe(a).localeCompare(nomDe(b))); break;
+      case 'name_desc': filtered.sort((a, b) => nomDe(b).localeCompare(nomDe(a))); break;
+      default: filtered.sort((a, b) => new Date(b.date_creation) - new Date(a.date_creation));
+    }
+    return filtered;
+  }, [reports, searchTerm, statusFilter, sortBy]);
+
+  useEffect(() => { setCurrentPage(1); }, [searchTerm, statusFilter, sortBy]);
 
   const handleNouveauRapport = () => {
-    if (limiteInfo?.limite_atteinte) {
-      setShowPaywall(true);
-      return;
-    }
+    if (limiteInfo?.limite_atteinte) { setShowPaywall(true); return; }
     router.push('/reports/new');
   };
 
-  // Pagination
-  const indexOfLastReport = currentPage * reportsPerPage;
-  const indexOfFirstReport = indexOfLastReport - reportsPerPage;
-  const currentReports = filteredReports.slice(indexOfFirstReport, indexOfLastReport);
-  const totalPages = Math.ceil(filteredReports.length / reportsPerPage);
+  const totalPages = Math.ceil(filteredReports.length / PAR_PAGE);
+  const currentReports = filteredReports.slice((currentPage - 1) * PAR_PAGE, currentPage * PAR_PAGE);
 
   const stats = {
     total: reports.length,
-    enAttente: reports.filter(r => r.statut === 'en_attente').length,
-    valides: reports.filter(r => r.statut === 'valide').length,
-    rejetes: reports.filter(r => r.statut === 'rejete').length,
+    enAttente: reports.filter((r) => r.statut === 'en_attente').length,
+    valides: reports.filter((r) => r.statut === 'valide').length,
+    rejetes: reports.filter((r) => r.statut === 'rejete').length,
   };
 
-  const handleView = (report) => router.push(`/?view=${report.id_rapport}`);
-  const handleEdit = (report) => router.push(`/?edit=${report.id_rapport}`);
+  // Mêmes règles que l'API : l'auteur modifie et supprime tant que le rapport n'est pas validé
+  const estAuteur = (r) => Number(r.id_utilisateur) === userId;
+  const modifiable = (r) => estAuteur(r) && r.statut !== 'valide';
+  const decidable = (r) => membre && peut('validerRapport') && !estAuteur(r) && r.statut === 'en_attente' && r.id_chantier;
 
   const confirmDelete = async () => {
     setDeleting(true);
     try {
       const response = await fetch(`/api/reports/${selectedReport.id_rapport}`, { method: 'DELETE' });
-      if (!response.ok) throw new Error('Erreur suppression');
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de la suppression du rapport');
+      setSucces('Rapport supprimé.'); setError('');
       await fetchReports();
-      setSelectedReport(null);
     } catch (err) {
-      setError('Erreur lors de la suppression du rapport');
-      setSelectedReport(null);
+      setError(err.message);
     } finally {
       setDeleting(false);
+      setSelectedReport(null);
     }
+  };
+
+  const decider = async (commentaire) => {
+    const message = await envoyerDecision(`/api/reports/${decision.rapport.id_rapport}/decision`, 'POST', decision.type, commentaire);
+    setError(''); setSucces(message);
+    setDecision(null);
+    await fetchReports();
   };
 
   const filtre = searchTerm || statusFilter !== 'all';
@@ -176,8 +167,10 @@ export default function UserDashboard() {
     <AppLayout>
       <EnTetePage
         niveau="h1"
-        titre="Mes rapports"
-        description="Vos rapports de visite de chantier, à consulter, modifier ou exporter."
+        titre={membre ? 'Rapports d’inspection' : 'Mes rapports'}
+        description={membre
+          ? 'Rapports d’inspection de vos chantiers, validés par un chef de chantier affecté ou l’administrateur.'
+          : 'Vos rapports de visite de chantier, à consulter, modifier ou exporter.'}
         actions={boutonNouveau}
       />
 
@@ -207,12 +200,14 @@ export default function UserDashboard() {
         </div>
       )}
 
-      <GrilleKpi>
-        <Kpi label="Rapports" valeur={stats.total} icone={FileText} />
-        <Kpi label="En attente" valeur={stats.enAttente} icone={Clock} ton={stats.enAttente ? 'accent' : 'neutre'} />
-        <Kpi label="Validés" valeur={stats.valides} icone={CheckCircle} ton={stats.valides ? 'ok' : 'neutre'} />
-        <Kpi label="Rejetés" valeur={stats.rejetes} icone={XCircle} ton={stats.rejetes ? 'alerte' : 'neutre'} />
-      </GrilleKpi>
+      {membre && (
+        <GrilleKpi>
+          <Kpi label="Rapports" valeur={stats.total} icone={FileText} />
+          <Kpi label="En attente" valeur={stats.enAttente} icone={Clock} ton={stats.enAttente ? 'accent' : 'neutre'} />
+          <Kpi label="Validés" valeur={stats.valides} icone={CheckCircle} ton={stats.valides ? 'ok' : 'neutre'} />
+          <Kpi label="Rejetés" valeur={stats.rejetes} icone={XCircle} ton={stats.rejetes ? 'alerte' : 'neutre'} />
+        </GrilleKpi>
+      )}
 
       <div className="flex flex-col md:flex-row gap-3 mb-3">
         <div className="relative flex-1">
@@ -227,15 +222,17 @@ export default function UserDashboard() {
             className="input-neu pl-10"
           />
         </div>
-        <div className="md:w-52">
-          <label htmlFor="rap-statut" className="sr-only">Filtrer par statut</label>
-          <select id="rap-statut" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="select-neu">
-            <option value="all">Tous les statuts</option>
-            <option value="en_attente">En attente</option>
-            <option value="valide">Validés</option>
-            <option value="rejete">Rejetés</option>
-          </select>
-        </div>
+        {membre && (
+          <div className="md:w-52">
+            <label htmlFor="rap-statut" className="sr-only">Filtrer par statut</label>
+            <select id="rap-statut" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="select-neu">
+              <option value="all">Tous les statuts</option>
+              <option value="en_attente">En attente</option>
+              <option value="valide">Validés</option>
+              <option value="rejete">Rejetés</option>
+            </select>
+          </div>
+        )}
         <div className="md:w-48">
           <label htmlFor="rap-tri" className="sr-only">Trier</label>
           <select id="rap-tri" value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="select-neu">
@@ -250,7 +247,11 @@ export default function UserDashboard() {
         <span className="font-data font-semibold text-app-text">{filteredReports.length}</span> rapport{filteredReports.length > 1 ? 's' : ''} trouvé{filteredReports.length > 1 ? 's' : ''}
       </p>
 
-      {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
+      {(error || succes) && (
+        <div className="mb-5">
+          {error ? <Alerte>{error}</Alerte> : <Alerte ton="succes">{succes}</Alerte>}
+        </div>
+      )}
 
       {currentReports.length === 0 ? (
         filtre ? (
@@ -264,20 +265,22 @@ export default function UserDashboard() {
         <>
           <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 mb-6">
             {currentReports.map((report) => {
-              const st = STATUT_RAPPORT[report.statut] || { label: 'Brouillon', ton: 'neutre' };
+              const st = report.statut ? statutRapport(report.statut) : null;
               return (
-                <li key={report.id_rapport ?? report.id} className="flex flex-col rounded-xl bg-app-surface border border-app-border p-5">
+                <li key={report.id_rapport} className="flex flex-col rounded-xl bg-app-surface border border-app-border p-5">
                   <div className="flex items-start justify-between gap-3 mb-4">
                     <div className="flex items-center gap-3 min-w-0">
                       <span aria-hidden="true" className="w-11 h-11 shrink-0 rounded-lg border border-app-border bg-app-subtle flex items-center justify-center">
                         <FileText className="w-5 h-5 text-app-faint" />
                       </span>
                       <div className="min-w-0">
-                        <h2 className="text-[17px] font-semibold leading-tight text-app-text truncate">{report.nom_chantier}</h2>
+                        <h2 className="text-[17px] font-semibold leading-tight text-app-text truncate">
+                          {report.chantier_nom || report.nom_chantier || 'Sans nom'}
+                        </h2>
                         <p className="font-data text-[13px] text-app-muted">N° {report.numero_rapport}</p>
                       </div>
                     </div>
-                    <Pastille ton={st.ton}>{st.label}</Pastille>
+                    {st && <Pastille ton={st.ton}>{st.court}</Pastille>}
                   </div>
 
                   <ul className="space-y-1.5 mb-4 text-[15px] text-app-muted">
@@ -289,27 +292,49 @@ export default function UserDashboard() {
                       <Calendar className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
                       Visite du {dateFr(report.date_visite)}
                     </li>
-                    <li className="flex items-center gap-2">
-                      <Clock className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
-                      Créé le {dateFr(report.date_creation)}
-                    </li>
+                    {membre ? (
+                      <li className="flex items-center gap-2 min-w-0">
+                        <User className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                        <span className="truncate">
+                          {estAuteur(report) ? 'Vous' : nomPersonne(report.auteur_prenom, report.auteur_nom)} · {dateFr(report.date_creation)}
+                        </span>
+                      </li>
+                    ) : (
+                      <li className="flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-app-faint shrink-0" aria-hidden="true" />
+                        Créé le {dateFr(report.date_creation)}
+                      </li>
+                    )}
                   </ul>
 
-                  <div className="mt-auto flex items-center gap-2 pt-4 border-t border-app-border">
-                    <button type="button" onClick={() => handleView(report)} className="btn btn-soft flex-1">
+                  {report.statut === 'rejete' && report.commentaire_admin && (
+                    <p className="mb-4 text-[15px] text-app-danger line-clamp-2">Motif : {report.commentaire_admin}</p>
+                  )}
+
+                  <div className="mt-auto flex flex-wrap items-center gap-2 pt-4 border-t border-app-border">
+                    <Link href={`/reports/${report.id_rapport}`} className="btn btn-soft flex-1">
                       <Eye className="w-4 h-4" aria-hidden="true" />Voir
-                    </button>
-                    <button type="button" onClick={() => handleEdit(report)} className="btn btn-soft flex-1">
-                      <Edit2 className="w-4 h-4" aria-hidden="true" />Modifier
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedReport(report)}
-                      aria-label={`Supprimer le rapport ${report.nom_chantier || ''}`}
-                      className="w-10 h-10 shrink-0 rounded-lg flex items-center justify-center text-app-danger hover:bg-app-danger-soft transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
-                    >
-                      <Trash2 className="w-4 h-4" aria-hidden="true" />
-                    </button>
+                    </Link>
+                    {modifiable(report) && (
+                      <Link href={`/reports/${report.id_rapport}/modifier`} className="btn btn-soft flex-1">
+                        <Edit2 className="w-4 h-4" aria-hidden="true" />Modifier
+                      </Link>
+                    )}
+                    {modifiable(report) && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedReport(report)}
+                        aria-label={`Supprimer le rapport ${report.numero_rapport || ''}`}
+                        className="w-10 h-10 shrink-0 rounded-lg flex items-center justify-center text-app-danger hover:bg-app-danger-soft transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
+                    {decidable(report) && (
+                      <div className="w-full flex gap-2 [&>button]:flex-1">
+                        <BoutonsDecision onDecider={(type) => setDecision({ rapport: report, type })} />
+                      </div>
+                    )}
                   </div>
                 </li>
               );
@@ -350,9 +375,16 @@ export default function UserDashboard() {
         avantages={AVANTAGES_PRO}
       />
 
+      <FenetreDecision
+        type={decision?.type}
+        resume={decision && `N° ${decision.rapport.numero_rapport} · ${decision.rapport.chantier_nom || decision.rapport.nom_chantier} · rédigé par ${nomPersonne(decision.rapport.auteur_prenom, decision.rapport.auteur_nom)}`}
+        onFermer={() => setDecision(null)}
+        onConfirmer={decider}
+      />
+
       <Modal isOpen={!!selectedReport} onClose={() => !deleting && setSelectedReport(null)} title="Supprimer le rapport" size="sm">
         <p className="text-[15px] text-app-text">
-          Le rapport <strong className="font-semibold">{selectedReport?.nom_chantier}</strong> sera supprimé définitivement.
+          Le rapport <strong className="font-semibold">N° {selectedReport?.numero_rapport}</strong> sera supprimé définitivement.
         </p>
         <div className="flex justify-end gap-3 mt-6">
           <button type="button" onClick={() => setSelectedReport(null)} disabled={deleting} className="btn btn-soft">Annuler</button>

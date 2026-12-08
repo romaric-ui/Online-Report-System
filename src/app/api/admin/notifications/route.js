@@ -18,8 +18,9 @@ async function handleGET() {
     []
   );
 
-  const newReports = await notifRepo.raw(
-    `SELECT COUNT(*) as count FROM Rapport WHERE date_creation >= DATE_SUB(NOW(), INTERVAL 24 HOUR)`,
+  // Rien sur les rapports ni les chantiers : ils appartiennent aux entreprises
+  const newMessages = await notifRepo.raw(
+    `SELECT COUNT(*) as count FROM Message WHERE date_creation >= DATE_SUB(NOW(), INTERVAL 24 HOUR)`,
     []
   );
 
@@ -38,11 +39,11 @@ async function handleGET() {
     });
   }
 
-  if (newReports[0]?.count > 0) {
+  if (newMessages[0]?.count > 0) {
     notifications.push({
-      type: 'report',
-      title: 'Nouveaux rapports',
-      message: `${newReports[0].count} nouveau(x) rapport(s) créé(s) aujourd'hui`,
+      type: 'message',
+      title: 'Nouveaux messages',
+      message: `${newMessages[0].count} nouveau(x) message(s) reçu(s) aujourd'hui`,
       time: 'Aujourd\'hui'
     });
   }

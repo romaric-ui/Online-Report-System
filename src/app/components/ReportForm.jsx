@@ -144,7 +144,7 @@ export default function ReportForm({ addReport, reportToEdit, onCancel, onFormSt
     return missing;
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     // On valide tous les champs d'emblée (plus de 2ème étape)
     const missing = validateAll(form, true);
@@ -177,45 +177,13 @@ export default function ReportForm({ addReport, reportToEdit, onCancel, onFormSt
       ? form.intervenants.join(', ')
       : (form.intervenant || '');
     const finalForm = { ...form, intervenant: joinedIntervenants };
-    addReport(finalForm);
-    setForm({
-      entreprise: "SGTEC L'OEIL DU BATIMENT",
-      phase: "",
-      noAffaire: "",
-      noRapport: "",
-      intervenant: "",
-      intervenants: [],
-      dateIntervention: "",
-      proprietaire: "",
-      maitreOuvrage: "",
-      centreTravaux: "",
-      coverImage: "",
-      coverImageType: null,
-    headerLogo: "",
-  phaseBadge: "",
-  phaseBadgeImage: "",
-      objectifLimites: "",
-      ouvrageConcerne: "",
-      deroulementVisite: "",
-      conclusion: "",
-  personneRencontree: "",
-  representantSgtec: "",
-    autresPoints: [],
-      typeOuvrage: "",
-      modeleMaison: "",
-      nombreNiveaux: "",
-      conducteurTravaux: "",
-      noChantierDossier: "",
-      entrepriseProjet: "",
-      noPlanLSAStandard: "",
-  adresseOuvrage: "",
-  private: false,
-  status: 'En cours',
-      
-    });
-    // Préparer quelques lignes vides pour un nouvel enregistrement ultérieur
-    setNewIntervenant("");
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    // La page quitte le formulaire après l'enregistrement ; en cas d'échec, la saisie reste intacte
+    setIsSaving(true);
+    try {
+      await addReport(finalForm);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // Fonction pour gérer la sélection d'image de couverture

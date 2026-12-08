@@ -1,8 +1,10 @@
 import { userRepo } from '../../../../../lib/repositories/user.repository.js';
-import { reportRepo } from '../../../../../lib/repositories/report.repository.js';
 import { messageRepo } from '../../../../../lib/repositories/message.repository.js';
 import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
 import { requireAdmin } from '../../../../../lib/admin.js';
+
+// Tableau de bord de la plateforme : comptes, entreprises, messages.
+// Rien sur les chantiers ni les rapports : ils appartiennent aux entreprises.
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -32,47 +34,29 @@ async function handleGET() {
     ? Math.round(((newCount - previousCount) / previousCount) * 100)
     : newCount > 0 ? 100 : 0;
 
-  const reportsTotal = await reportRepo.count();
-  const reportsPending = await reportRepo.count('(statut = ? OR statut IS NULL)', ['en_attente']);
-  const reportsValidated = await reportRepo.count('statut = ?', ['valide']);
-  const reportsRejected = await reportRepo.count('statut = ?', ['rejete']);
   const usersBlocked = await userRepo.count('statut = ?', ['bloque']);
   const messagesUnread = await messageRepo.count('statut = ?', ['non_lu']);
+  const entreprisesRows = await userRepo.raw('SELECT COUNT(*) AS total FROM Entreprise', []);
 
-  const recentActivity = await reportRepo.raw(`
-    SELECT 
-      r.id_rapport,
-      r.nom_chantier,
-      r.statut,
-      r.date_creation,
-      u.nom,
-      u.prenom
-    FROM Rapport r
-    JOIN Utilisateur u ON r.id_utilisateur = u.id_utilisateur
-    ORDER BY r.date_creation DESC
+  const recentUsers = await userRepo.raw(`
+    SELECT u.id_utilisateur, u.nom, u.prenom, u.email, u.statut, u.date_creation, e.nom AS entreprise_nom
+    FROM Utilisateur u
+    LEFT JOIN Entreprise e ON e.id_entreprise = u.id_entreprise
+    ORDER BY u.date_creation DESC
     LIMIT 10
   `, []);
 
-  const stats = {
+  return successResponse({
     users: {
       total: usersCount || 0,
       new: newCount,
       growth,
-      blocked: usersBlocked || 0
+      blocked: usersBlocked || 0,
     },
-    messages: {
-      unread: messagesUnread || 0
-    },
-    reports: {
-      total: reportsTotal || 0,
-      pending: reportsPending || 0,
-      validated: reportsValidated || 0,
-      rejected: reportsRejected || 0
-    },
-    activity: recentActivity || []
-  };
-
-  return successResponse(stats);
+    entreprises: { total: Number(entreprisesRows[0]?.total) || 0 },
+    messages: { unread: messagesUnread || 0 },
+    recentUsers: recentUsers || [],
+  });
 }
 
 export const GET = apiHandler(handleGET);

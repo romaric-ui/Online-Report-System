@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { requete, contexte, sessionAdmin, sessionMembre, lire } from '../helpers/api.js';
 import { fausseConnexion } from '../helpers/fausse-connexion.js';
 import { NotFoundError } from '../../lib/errors/index.js';
@@ -19,17 +20,13 @@ vi.mock('../../lib/email-service.js', () => ({
 vi.mock('../../lib/repositories/user.repository.js', () => {
   repos.userRepo = {
     findById: vi.fn(), findByEmail: vi.fn(), update: vi.fn(), raw: vi.fn(),
-    blockUser: vi.fn(), unblockUser: vi.fn(), transaction: vi.fn(), findAllWithRole: vi.fn(),
+    blockUser: vi.fn(), unblockUser: vi.fn(), transaction: vi.fn(), findAllWithRole: vi.fn(), count: vi.fn(),
   };
   return { userRepo: repos.userRepo };
 });
 vi.mock('../../lib/repositories/message.repository.js', () => {
-  repos.messageRepo = { create: vi.fn(), raw: vi.fn(), delete: vi.fn(), findAllAvecAuteur: vi.fn() };
+  repos.messageRepo = { create: vi.fn(), raw: vi.fn(), delete: vi.fn(), findAllAvecAuteur: vi.fn(), count: vi.fn() };
   return { messageRepo: repos.messageRepo };
-});
-vi.mock('../../lib/repositories/report.repository.js', () => {
-  repos.reportRepo = { raw: vi.fn(), validate: vi.fn(), reject: vi.fn(), delete: vi.fn() };
-  return { reportRepo: repos.reportRepo };
 });
 vi.mock('../../lib/repositories/notification.repository.js', () => {
   repos.notifRepo = { raw: vi.fn() };
@@ -39,7 +36,7 @@ vi.mock('../../lib/repositories/notification.repository.js', () => {
 const utilisateur = await import('../../src/app/api/admin/users/[id]/route.js');
 const utilisateurs = await import('../../src/app/api/admin/users/route.js');
 const messages = await import('../../src/app/api/admin/messages/route.js');
-const rapports = await import('../../src/app/api/admin/reports/route.js');
+const tableauDeBord = await import('../../src/app/api/admin/dashboard/route.js');
 const notifications = await import('../../src/app/api/admin/notifications/route.js');
 
 // Comptes : 1 = admin connecté, 2 = autre admin plateforme, 30 = seul admin de l'entreprise 4,
@@ -70,7 +67,6 @@ beforeEach(() => {
   repos.userRepo.transaction.mockImplementation(async (fn) => fn(trans));
   repos.messageRepo.create.mockResolvedValue({ id_message: 9 });
   repos.messageRepo.raw.mockResolvedValue([{ nom: 'Agbo', prenom: 'Koffi', email: 'koffi@chantier.bj' }]);
-  repos.reportRepo.raw.mockResolvedValue([{ nom_chantier: 'Villa', numero_rapport: 'R-12', email: 'k@chantier.bj' }]);
   repos.notifRepo.raw.mockResolvedValue([{ count: 0 }]);
 });
 
@@ -177,18 +173,30 @@ describe('Messages', () => {
   });
 });
 
-describe('Rapports', () => {
-  const decider = (corps) => rapports.PUT(requete('PUT', { corps }));
-
-  it('identifiant invalide ou commentaire trop long : 400', async () => {
-    expect((await lire(await decider({ id_rapport: 'abc', statut: 'valide' }))).statut).toBe(400);
-    expect((await lire(await decider({ id_rapport: 3, statut: 'rejete', commentaire_admin: 'x'.repeat(2001) }))).statut).toBe(400);
-    expect(repos.reportRepo.validate).not.toHaveBeenCalled();
-    expect(repos.reportRepo.reject).not.toHaveBeenCalled();
+// Les rapports appartiennent aux entreprises (validés par un chef affecté ou leur admin) :
+// le back-office n'en valide ni n'en lit aucun.
+describe('Rapports hors du back-office', () => {
+  it('plus de route /api/admin/reports ni de page /admin/reports', () => {
+    expect(existsSync('src/app/api/admin/reports')).toBe(false);
+    expect(existsSync('src/app/admin/reports')).toBe(false);
   });
 
-  it('validation enregistrée par l’admin connecté', async () => {
-    expect((await lire(await decider({ id_rapport: 3, statut: 'valide' }))).statut).toBe(200);
-    expect(repos.reportRepo.validate).toHaveBeenCalledWith(3, 1, null);
+  it('tableau de bord et notifications ne lisent aucun rapport', async () => {
+    repos.userRepo.count.mockResolvedValue(3);
+    repos.messageRepo.count.mockResolvedValue(1);
+    const { statut, corps } = await lire(await tableauDeBord.GET(requete('GET')));
+    expect(statut).toBe(200);
+    expect(corps.data.reports).toBeUndefined();
+    expect((await lire(await notifications.GET(requete('GET')))).statut).toBe(200);
+    const sql = [...repos.userRepo.raw.mock.calls, ...repos.notifRepo.raw.mock.calls].map(([s]) => s).join('\n');
+    expect(sql).not.toMatch(/\bRapport\b/);
+  });
+
+  it('aucune route du back-office n’importe le dépôt des rapports', () => {
+    const fichiers = (dossier) => readdirSync(dossier, { withFileTypes: true }).flatMap((e) => (
+      e.isDirectory() ? fichiers(`${dossier}/${e.name}`) : [`${dossier}/${e.name}`]
+    ));
+    const fautifs = fichiers('src/app/api/admin').filter((f) => readFileSync(f, 'utf8').includes('report.repository'));
+    expect(fautifs).toEqual([]);
   });
 });
