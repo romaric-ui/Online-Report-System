@@ -106,7 +106,7 @@ export default function EquipePage() {
     setInvChantiers((prev) => (prev.includes(id) ? prev.filter((c) => c !== id) : [...prev, id]));
   };
 
-  const inviteChef = limiteAuxChantiersAffectes(invRole);
+  const inviteLimite = limiteAuxChantiersAffectes(invRole);
 
   const handleInviter = async (e) => {
     e.preventDefault();
@@ -121,7 +121,7 @@ export default function EquipePage() {
         body:    JSON.stringify({
           email: invEmail,
           id_role_entreprise: parseInt(invRole, 10),
-          chantiers: inviteChef ? invChantiers : [],
+          chantiers: inviteLimite ? invChantiers : [],
         }),
       });
       const json = await res.json();
@@ -371,7 +371,7 @@ export default function EquipePage() {
             </select>
           </Champ>
 
-          {inviteChef && (
+          {inviteLimite && (
             <fieldset>
               <legend className="input-neu-label">Chantiers à lui confier (facultatif)</legend>
               {chantiers === null ? (
@@ -395,7 +395,7 @@ export default function EquipePage() {
                   ))}
                 </ul>
               )}
-              <p className="mt-1 text-[13px] text-app-faint">Un chef de chantier ne voit que les chantiers qui lui sont confiés. Il les retrouvera dès qu’il aura accepté l’invitation.</p>
+              <p className="mt-1 text-[13px] text-app-faint">Un chef de chantier ou un ouvrier ne voit que les chantiers qui lui sont confiés. Il les retrouvera dès qu’il aura accepté l’invitation.</p>
             </fieldset>
           )}
 

@@ -14,7 +14,8 @@ const apiHandler = (handler) => async (request, context) => {
   }
 };
 
-async function getOrCreateConversation(chantierId) {
+async function getOrCreateConversation(chantier) {
+  const chantierId = chantier.id_chantier;
   const rows = await chantierRepo.raw(
     'SELECT id_conversation FROM Conversation WHERE id_chantier = ? LIMIT 1',
     [chantierId]
@@ -22,7 +23,6 @@ async function getOrCreateConversation(chantierId) {
   if (rows.length > 0) return rows[0].id_conversation;
 
   // Créer la conversation si elle n'existe pas
-  const chantier = await chantierRepo.findById(chantierId);
   const result = await chantierRepo.raw(
     'INSERT INTO Conversation (id_chantier, titre) VALUES (?, ?)',
     [chantierId, `Discussion - ${chantier.nom}`]
@@ -38,14 +38,14 @@ async function handleGET(request, { params }) {
   await checkFeature(entrepriseId, 'chat');
   const chantierId   = await parseChantierId(params);
 
-  await verifyChantierAcces(chantierId, session);
+  const chantier = await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);
   const page  = Math.max(1, parseInt(searchParams.get('page')  || '1',  10));
   const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50', 10)));
   const offset = (page - 1) * limit;
 
-  const conversationId = await getOrCreateConversation(chantierId);
+  const conversationId = await getOrCreateConversation(chantier);
 
   const messages = await chantierRepo.raw(
     `SELECT
@@ -82,10 +82,11 @@ async function handlePOST(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
-  requireTenant(session);
+  const entrepriseId = requireTenant(session);
+  await checkFeature(entrepriseId, 'chat');
   const chantierId   = await parseChantierId(params);
 
-  await verifyChantierAcces(chantierId, session);
+  const chantier = await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
   const contenu = body.contenu?.trim();
@@ -101,7 +102,7 @@ async function handlePOST(request, { params }) {
   }
   const userId       = parseInt(session.user.id, 10);
 
-  const conversationId = await getOrCreateConversation(chantierId);
+  const conversationId = await getOrCreateConversation(chantier);
 
   const result = await chantierRepo.raw(
     `INSERT INTO ChatMessage (id_conversation, id_utilisateur, contenu, type_message, fichier_url)

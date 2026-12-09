@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { requete, contexte, sessionMembre, lire } from '../helpers/api.js';
-import { reinitialiser } from '../helpers/chantiers.js';
+import { reinitialiser, MEMBRES } from '../helpers/chantiers.js';
 import { NotFoundError } from '../../lib/errors/index.js';
 
 const auth = vi.hoisted(() => ({ getServerSession: vi.fn() }));
@@ -48,7 +48,10 @@ beforeEach(() => {
   repos.materielRepo.create.mockResolvedValue({ id_materiel: 3 });
   repos.exporter.mockClear();
   // Tableau de bord : une réponse par requête, selon son SQL
-  repos.chantierRepo.raw.mockReset().mockImplementation(async (sql) => {
+  repos.chantierRepo.raw.mockReset().mockImplementation(async (sql, params = []) => {
+    if (sql.includes('FROM ChantierMembre WHERE id_chantier = ? AND id_utilisateur = ?')) {
+      return MEMBRES.has(`${params[0]}:${params[1]}`) ? [{ 1: 1 }] : [];
+    }
     if (sql.includes('AS budget_depense')) return [{ budget_prevu: 1000000, budget_depense: 400000 }];
     if (sql.includes('j.dernier_journal_date')) return [{ id_chantier: 5, nom: 'Villa', budget_prevu: 1000000, total_depense: 950000 }];
     if (sql.includes('HAVING pct')) return [{ id_chantier: 5, nom: 'Villa', pct: 95 }];

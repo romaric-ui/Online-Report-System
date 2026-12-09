@@ -161,7 +161,7 @@ describe('POST /api/chantiers/[id]/rapports (soumission)', () => {
     connecte(3, 23);
     const { corps } = await lire(await soumettre());
     const [, params] = requetes('FROM Utilisateur u')[0];
-    expect(params).toEqual([1, 23, [1, 2], [2], 5]);
+    expect(params).toEqual([1, 23, [1, 2], [2, 4], 5]);
     expect(emails.sendRapportAValiderEmail).toHaveBeenCalledWith(expect.objectContaining({
       to: 'chef@exemple.com', chemin: '/chantiers/5/rapport-auto',
     }));

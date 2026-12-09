@@ -45,7 +45,10 @@ const journal = await import('../../src/app/api/chantiers/[id]/journal/route.js'
 const budget = await import('../../src/app/api/chantiers/[id]/budget/route.js');
 const planning = await import('../../src/app/api/chantiers/[id]/planning/route.js');
 const importTaches = await import('../../src/app/api/chantiers/[id]/taches/import/route.js');
+const chat = await import('../../src/app/api/chantiers/[id]/chat/route.js');
 const service = await import('../../lib/import-taches-service.js');
+const planGuard = await import('../../lib/plan-guard.js');
+const { PlanLimitError } = await import('../../lib/errors/index.js');
 
 beforeEach(() => {
   auth.getServerSession.mockReset();
@@ -174,6 +177,46 @@ describe('Planning', () => {
     expect((await lire(await deplacer({ id_tache: 50, date_debut: '2026-11-02' }))).statut).toBe(404);
     expect((await lire(await deplacer({ id_tache: 40, parent_id: 50 }))).statut).toBe(400);
     expect(repos.tacheRepo.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('Discussion du chantier', () => {
+  const lireChat = (id) => chat.GET(requete('GET', { url: 'http://localhost/api/chantiers/x/chat?limit=100' }), ctx(id));
+
+  it('200 avec le nom du chantier, conversation créée au premier accès', async () => {
+    connecte(3);
+    const base = repos.chantierRepo.raw.getMockImplementation();
+    repos.chantierRepo.raw.mockImplementation(async (sql, params) => {
+      if (sql.startsWith('INSERT INTO Conversation')) return { insertId: 7 };
+      if (sql.includes('COUNT(*)')) return [{ total: 0 }];
+      return base(sql, params);
+    });
+    const { statut, corps } = await lire(await lireChat());
+    expect(statut).toBe(200);
+    expect(corps.data).toMatchObject({ conversation_id: 7, chantier_nom: 'Villa R+2', messages: [] });
+    expect(repos.chantierRepo.raw).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO Conversation'), [5, 'Discussion - Villa R+2']);
+  });
+
+  it('403 sur le chantier d’une autre entreprise', async () => {
+    connecte(1);
+    expect((await lire(await lireChat('6'))).statut).toBe(403);
+  });
+
+  it('ouvrier : 403 en lecture et en envoi sur un chantier qui ne lui est pas affecté', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(4, 1, 11));
+    expect((await lire(await lireChat())).statut).toBe(403);
+    const envoi = await chat.POST(requete('POST', { corps: { contenu: 'Bonjour' } }), ctx());
+    expect((await lire(envoi)).statut).toBe(403);
+    expect(repos.chantierRepo.raw.mock.calls.some(([sql]) => sql.includes('ChatMessage'))).toBe(false);
+  });
+
+  it('envoi refusé (403) sans la fonctionnalité du plan, aucun message enregistré', async () => {
+    connecte(1);
+    planGuard.checkFeature.mockRejectedValueOnce(new PlanLimitError('Cette fonctionnalité nécessite le plan Pro.'));
+    const envoi = await chat.POST(requete('POST', { corps: { contenu: 'Bonjour' } }), ctx());
+    expect((await lire(envoi)).statut).toBe(403);
+    expect(planGuard.checkFeature).toHaveBeenLastCalledWith(1, 'chat');
+    expect(repos.chantierRepo.raw.mock.calls.some(([sql]) => sql.includes('ChatMessage'))).toBe(false);
   });
 });
 

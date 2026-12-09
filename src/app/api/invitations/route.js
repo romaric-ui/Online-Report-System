@@ -22,14 +22,14 @@ const apiHandler = (handler) => async (request, context) => {
   }
 };
 
-// Chantiers confiés d'avance à un chef de chantier : copiés dans ChantierMembre quand il accepte.
-// Les autres rôles voient déjà tous les chantiers de l'entreprise.
+// Chantiers confiés d'avance à un chef de chantier ou un ouvrier : copiés dans ChantierMembre quand il accepte.
+// L'admin et le conducteur voient déjà tous les chantiers de l'entreprise.
 async function chantiersAConfier(db, valeur, roleId, entrepriseId) {
   if (valeur === undefined || valeur === null) return [];
   if (!Array.isArray(valeur)) throw new ValidationError('Liste de chantiers invalide');
   if (!valeur.length) return [];
   if (!limiteAuxChantiersAffectes(roleId)) {
-    throw new ValidationError('Seul un chef de chantier reçoit des chantiers : les autres rôles les voient tous');
+    throw new ValidationError('Seuls un chef de chantier ou un ouvrier reçoivent des chantiers : les autres rôles les voient tous');
   }
   if (valeur.length > MAX_CHANTIERS) throw new ValidationError('Trop de chantiers sélectionnés');
 

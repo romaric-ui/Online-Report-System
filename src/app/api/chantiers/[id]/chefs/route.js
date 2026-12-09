@@ -8,9 +8,9 @@ import { validateId } from '../../../../../../lib/security.js';
 import { journaliser } from '../../../../../../lib/journal-securite.js';
 import { AuthenticationError, ValidationError } from '../../../../../../lib/errors/index.js';
 
-// Chefs de chantier affectés au chantier (table ChantierMembre). Seuls eux, parmi les chefs,
-// voient et gèrent ce chantier ; l'admin de l'entreprise les affecte et les retire.
-// Un chef sans compte s'invite par POST /api/invitations avec ce chantier (table InvitationChantier).
+// Chefs de chantier et ouvriers affectés au chantier (table ChantierMembre). Seuls eux, parmi ces rôles,
+// voient ce chantier ; l'admin de l'entreprise les affecte et les retire.
+// Un compte à créer s'invite par POST /api/invitations avec ce chantier (table InvitationChantier).
 
 async function contexte(request, params) {
   const session = await getServerSession(authOptions);
@@ -31,7 +31,7 @@ async function handleGET(request, { params }) {
   await verifyChantierAcces(chantierId, session);
 
   const affectes = await chantierRepo.raw(
-    `SELECT u.id_utilisateur, u.nom, u.prenom, u.email
+    `SELECT u.id_utilisateur, u.nom, u.prenom, u.email, u.id_role_entreprise
      FROM ChantierMembre cm
      JOIN Utilisateur u ON u.id_utilisateur = cm.id_utilisateur
      WHERE cm.id_chantier = ? AND u.id_entreprise = ? AND u.id_role_entreprise IN (?)
@@ -39,12 +39,12 @@ async function handleGET(request, { params }) {
     [chantierId, entrepriseId, ROLES_LIMITES_AUX_CHANTIERS]
   );
 
-  // Chefs que l'admin peut encore affecter, et chefs invités qui recevront ce chantier en acceptant
+  // Comptes que l'admin peut encore affecter, et comptes invités qui recevront ce chantier en acceptant
   let disponibles = [];
   let invites = [];
   if (aLeDroit(session.user.roleEntreprise, 'gererEntreprise')) {
     disponibles = await chantierRepo.raw(
-      `SELECT u.id_utilisateur, u.nom, u.prenom, u.email
+      `SELECT u.id_utilisateur, u.nom, u.prenom, u.email, u.id_role_entreprise
        FROM Utilisateur u
        WHERE u.id_entreprise = ? AND u.id_role_entreprise IN (?) AND u.statut != 'bloque'
          AND u.id_utilisateur NOT IN (SELECT id_utilisateur FROM ChantierMembre WHERE id_chantier = ?)
@@ -52,7 +52,7 @@ async function handleGET(request, { params }) {
       [entrepriseId, ROLES_LIMITES_AUX_CHANTIERS, chantierId]
     );
     invites = await chantierRepo.raw(
-      `SELECT i.id_invitation, i.email, i.date_expiration
+      `SELECT i.id_invitation, i.email, i.date_expiration, i.role_attribue AS id_role_entreprise
        FROM InvitationChantier ic
        JOIN InvitationEntreprise i ON i.id_invitation = ic.id_invitation
        WHERE ic.id_chantier = ? AND i.id_entreprise = ? AND i.statut = 'en_attente' AND i.date_expiration > NOW()
@@ -72,21 +72,21 @@ async function handlePOST(request, { params }) {
   const body = await request.json();
   const cible = idUtilisateur(body.id_utilisateur);
 
-  // Le compte doit être un chef de chantier actif de la même entreprise
-  const [chef] = await chantierRepo.raw(
+  // Le compte doit être un chef de chantier ou un ouvrier actif de la même entreprise
+  const [membre] = await chantierRepo.raw(
     `SELECT id_utilisateur FROM Utilisateur
      WHERE id_utilisateur = ? AND id_entreprise = ? AND id_role_entreprise IN (?) AND statut != 'bloque'
      LIMIT 1`,
     [cible, entrepriseId, ROLES_LIMITES_AUX_CHANTIERS]
   );
-  if (!chef) throw new ValidationError("Ce compte n'est pas un chef de chantier de votre entreprise");
+  if (!membre) throw new ValidationError("Ce compte n'est ni un chef de chantier ni un ouvrier de votre entreprise");
 
   await chantierRepo.raw(
     'INSERT IGNORE INTO ChantierMembre (id_chantier, id_utilisateur, affecte_par) VALUES (?, ?, ?)',
     [chantierId, cible, parseInt(session.user.id, 10)]
   );
   await journaliser('chef_affecte', { session, request, cibleId: cible, detail: `chantier ${chantierId}` });
-  return createdResponse({ message: 'Chef de chantier affecté' });
+  return createdResponse({ message: 'Compte affecté au chantier' });
 }
 
 async function handleDELETE(request, { params }) {
@@ -101,7 +101,7 @@ async function handleDELETE(request, { params }) {
     [chantierId, cible]
   );
   await journaliser('chef_retire', { session, request, cibleId: cible, detail: `chantier ${chantierId}` });
-  return successResponse({ message: 'Chef de chantier retiré' });
+  return successResponse({ message: 'Compte retiré du chantier' });
 }
 
 export const GET = apiHandler(handleGET);

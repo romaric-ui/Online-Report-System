@@ -29,7 +29,7 @@ export default function ChantiersPage() {
   const [statut, setStatut] = useState('');
   const peut = useDroits();
   const { data: session } = useSession();
-  const estChef = limiteAuxChantiersAffectes(session?.user?.roleEntreprise);
+  const limite = limiteAuxChantiersAffectes(session?.user?.roleEntreprise);
 
   const fetchChantiers = useCallback(async () => {
     setLoading(true);
@@ -104,8 +104,8 @@ export default function ChantiersPage() {
             action={<button type="button" onClick={() => { setSearch(''); setStatut(''); }} className="btn btn-soft">Effacer les filtres</button>} />
         ) : (
           <EtatVide icone={ClipboardList} titre="Aucun chantier"
-            texte={estChef
-              ? 'Aucun chantier ne vous est encore confié. Votre administrateur vous en affecte depuis l’onglet Équipe d’un chantier ; vous pouvez aussi en créer un.'
+            texte={limite
+              ? `Aucun chantier ne vous est encore confié. Votre administrateur vous en affecte depuis l’onglet Équipe d’un chantier${peut('gererChantier') ? ' ; vous pouvez aussi en créer un' : ''}.`
               : peut('gererChantier') ? 'Créez votre premier chantier pour suivre ses tâches, son équipe et son budget.' : 'Aucun chantier ne vous est encore accessible.'}
             action={peut('gererChantier') && <button type="button" onClick={ouvrirNouveauChantier} className="btn btn-primary"><Plus className="w-4 h-4" aria-hidden="true" /> Nouveau chantier</button>} />
         )

@@ -5,7 +5,7 @@ import { requete, contexte, sessionMembre, lire } from '../helpers/api.js';
 import { reinitialiser, MEMBRES, fauxChantierRepo } from '../helpers/chantiers.js';
 import { AuthorizationError } from '../../lib/errors/index.js';
 
-// Chef de chantier (rôle 2) limité aux chantiers qui lui sont affectés (table ChantierMembre).
+// Chef de chantier (rôle 2) et ouvrier (rôle 4) limités aux chantiers qui leur sont affectés (table ChantierMembre).
 // Par défaut (helpers/chantiers.js), le compte 10 est affecté au chantier 5.
 
 const auth = vi.hoisted(() => ({ getServerSession: vi.fn() }));
@@ -29,12 +29,13 @@ const chefs = await import('../../src/app/api/chantiers/[id]/chefs/route.js');
 const liste = await import('../../src/app/api/chantiers/route.js');
 const fichiers = await import('../../src/app/api/fichiers/[...chemin]/route.js');
 
-// Comptes de l'entreprise 1 : 20 et 21 chefs actifs, 22 chef bloqué, 23 conducteur ; 30 chef de l'entreprise 2
+// Comptes de l'entreprise 1 : 20 et 21 chefs actifs, 22 chef bloqué, 23 conducteur, 24 ouvrier ; 30 chef de l'entreprise 2
 const COMPTES = {
   20: { id_entreprise: 1, role: 2, statut: 'actif' },
   21: { id_entreprise: 1, role: 2, statut: 'actif' },
   22: { id_entreprise: 1, role: 2, statut: 'bloque' },
   23: { id_entreprise: 1, role: 3, statut: 'actif' },
+  24: { id_entreprise: 1, role: 4, statut: 'actif' },
   30: { id_entreprise: 2, role: 2, statut: 'actif' },
 };
 
@@ -68,8 +69,13 @@ describe('lib/tenant : accès d’un chef de chantier', () => {
     await expect(tenant.verifyChantierAcces(5, sessionMembre(2, 1, 11))).rejects.toThrow(AuthorizationError);
   });
 
+  it('verifyChantierAcces : ouvrier affecté accepté, ouvrier non affecté refusé (403)', async () => {
+    await expect(tenant.verifyChantierAcces(5, sessionMembre(4, 1, 10))).resolves.toMatchObject({ id_chantier: 5 });
+    await expect(tenant.verifyChantierAcces(5, sessionMembre(4, 1, 11))).rejects.toThrow(AuthorizationError);
+  });
+
   it('verifyChantierAcces : admin et conducteur voient tous les chantiers de l’entreprise', async () => {
-    for (const role of [1, 3, 4]) {
+    for (const role of [1, 3]) {
       await expect(tenant.verifyChantierAcces(5, sessionMembre(role, 1, 11))).resolves.toMatchObject({ id_chantier: 5 });
     }
   });
@@ -91,8 +97,10 @@ describe('lib/tenant : accès d’un chef de chantier', () => {
   it('filtreChantiersVisibles : vide hors chef, sous-requête sur le compte pour un chef', () => {
     expect(tenant.filtreChantiersVisibles(sessionMembre(1, 1, 10))).toBe('');
     expect(tenant.filtreChantiersVisibles(sessionMembre(3, 1, 10))).toBe('');
-    expect(tenant.filtreChantiersVisibles(sessionMembre(2, 1, 10), 'c.id_chantier'))
-      .toBe(' AND c.id_chantier IN (SELECT id_chantier FROM ChantierMembre WHERE id_utilisateur = 10)');
+    for (const role of [2, 4]) {
+      expect(tenant.filtreChantiersVisibles(sessionMembre(role, 1, 10), 'c.id_chantier'))
+        .toBe(' AND c.id_chantier IN (SELECT id_chantier FROM ChantierMembre WHERE id_utilisateur = 10)');
+    }
   });
 
   it('filtreChantiersVisibles : identifiant de session non entier refusé (rien n’est inséré dans le SQL)', () => {
@@ -115,10 +123,13 @@ describe('Routes de chantier : aucune ne contourne verifyChantierAcces', () => {
 });
 
 describe('GET /api/chantiers', () => {
-  it('filtre la liste d’un chef sur ses chantiers affectés', async () => {
-    connecte(2);
-    expect((await lire(await liste.GET(requete('GET')))).statut).toBe(200);
-    expect(repos.chantierRepo.findByEntreprise.mock.calls[0][1].filtre).toContain('ChantierMembre WHERE id_utilisateur = 10');
+  it('filtre la liste d’un chef ou d’un ouvrier sur ses chantiers affectés', async () => {
+    for (const role of [2, 4]) {
+      repos.chantierRepo.findByEntreprise.mockClear();
+      connecte(role);
+      expect((await lire(await liste.GET(requete('GET')))).statut).toBe(200);
+      expect(repos.chantierRepo.findByEntreprise.mock.calls[0][1].filtre).toContain('ChantierMembre WHERE id_utilisateur = 10');
+    }
   });
 
   it('ne filtre pas pour l’admin ni le conducteur', async () => {
@@ -188,6 +199,12 @@ describe('/api/chantiers/[id]/chefs', () => {
     expect((await lire(await affecter(20))).statut).toBe(201);
     expect(MEMBRES.has('5:20')).toBe(true);
     expect(journal.journaliser).toHaveBeenCalledWith('chef_affecte', expect.objectContaining({ cibleId: 20, detail: 'chantier 5' }));
+  });
+
+  it('POST : l’admin affecte un ouvrier actif de son entreprise', async () => {
+    connecte(1);
+    expect((await lire(await affecter(24))).statut).toBe(201);
+    expect(MEMBRES.has('5:24')).toBe(true);
   });
 
   it('POST : réservé à l’admin de l’entreprise (refus journalisés)', async () => {
