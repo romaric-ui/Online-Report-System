@@ -150,6 +150,30 @@ describe('Tableau de bord', () => {
     expect(corps.data.alertes.map((a) => a.type)).toEqual(expect.arrayContaining(['budget', 'depense']));
   });
 
+  it('rappel : journal du jour à remplir pour un chantier en cours, pas le dimanche ni pour l’ouvrier', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const parDefaut = repos.chantierRepo.raw.getMockImplementation();
+      repos.chantierRepo.raw.mockImplementation(async (sql, params) => (sql.includes('j.dernier_journal_date') ? [
+        { id_chantier: 5, nom: 'Villa', statut: 'en_cours', dernier_journal_date: new Date('2026-12-08T00:00:00') },
+        { id_chantier: 7, nom: 'Entrepôt', statut: 'en_cours', dernier_journal_date: new Date('2026-12-09T00:00:00') },
+        { id_chantier: 8, nom: 'Clinique', statut: 'planifie', dernier_journal_date: null },
+      ] : parDefaut(sql, params)));
+      const rappels = async () => (await lire(await tableau.GET(requete('GET')))).corps.data.alertes.filter((a) => a.type === 'journal');
+
+      vi.setSystemTime(new Date('2026-12-09T10:00:00'));
+      connecte(3);
+      expect(await rappels()).toEqual([expect.objectContaining({ lien: '/chantiers/5/journal', id: 'journal-5' })]);
+      connecte(4);
+      expect(await rappels()).toEqual([]);
+      vi.setSystemTime(new Date('2026-12-13T10:00:00'));
+      connecte(3);
+      expect(await rappels()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('taux de présence : un ouvrier en retard compte comme présent', async () => {
     const parDefaut = repos.chantierRepo.raw.getMockImplementation();
     repos.chantierRepo.raw.mockImplementation(async (sql, params) => {

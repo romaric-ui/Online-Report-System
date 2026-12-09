@@ -22,7 +22,7 @@ vi.mock('../../lib/repositories/base.repository.js', () => ({
   },
 }));
 vi.mock('../../lib/repositories/journal.repository.js', () => {
-  repos.journalRepo = { findByChantier: vi.fn(), create: vi.fn() };
+  repos.journalRepo = { findByChantier: vi.fn(), create: vi.fn(), findOneBy: vi.fn(), update: vi.fn() };
   return { journalRepo: repos.journalRepo };
 });
 vi.mock('../../lib/repositories/budget.repository.js', () => {
@@ -42,6 +42,7 @@ vi.mock('../../lib/import-taches-service.js', () => ({
 const chantier = await import('../../src/app/api/chantiers/[id]/route.js');
 const lots = await import('../../src/app/api/chantiers/[id]/lots/route.js');
 const journal = await import('../../src/app/api/chantiers/[id]/journal/route.js');
+const entreeJournal = await import('../../src/app/api/chantiers/[id]/journal/[journalId]/route.js');
 const budget = await import('../../src/app/api/chantiers/[id]/budget/route.js');
 const planning = await import('../../src/app/api/chantiers/[id]/planning/route.js');
 const importTaches = await import('../../src/app/api/chantiers/[id]/taches/import/route.js');
@@ -56,6 +57,13 @@ beforeEach(() => {
   repos.chantierRepo.update.mockReset();
   repos.chantierRepo.delete.mockReset();
   repos.journalRepo.create.mockReset().mockResolvedValue({ id_journal: 1 });
+  repos.journalRepo.update.mockReset();
+  // Entrées existantes : 3 sur le chantier 5 le 2026-12-08, 4 sur le chantier 6
+  repos.journalRepo.findOneBy.mockReset().mockImplementation(async (where, params) => {
+    const ENTREES = [{ id_journal: 3, id_chantier: 5, date_journal: '2026-12-08' }, { id_journal: 4, id_chantier: 6, date_journal: '2026-12-08' }];
+    if (where.startsWith('id_journal')) return ENTREES.find((e) => e.id_journal === params[0] && e.id_chantier === params[1]) || null;
+    return ENTREES.find((e) => e.id_chantier === params[0] && e.date_journal === params[1]) || null;
+  });
   repos.budgetRepo.findByChantier.mockReset().mockResolvedValue(null);
   repos.budgetRepo.create.mockReset().mockResolvedValue({ id_budget: 1 });
   repos.budgetRepo.getSynthese.mockReset().mockResolvedValue({});
@@ -125,12 +133,72 @@ describe('Lots et journal', () => {
     expect(repos.parTable.Lot.create).toHaveBeenCalledWith(expect.objectContaining({ id_chantier: 5 }));
   });
 
+  it('journal : le conducteur ajoute une entrée sur le chantier de l’URL', async () => {
+    connecte(3);
+    const corps = { date_journal: '2026-12-09', meteo: 'ensoleille', resume: 'Coulage dalle', id_chantier: 6 };
+    expect((await lire(await journal.POST(requete('POST', { corps }), ctx()))).statut).toBe(201);
+    expect(repos.journalRepo.create).toHaveBeenCalledWith(expect.objectContaining({ id_chantier: 5, date_journal: '2026-12-09' }));
+  });
+
+  it('journal : un jour déjà rempli est refusé (409 JOURNAL_EXISTANT), rien n’est créé', async () => {
+    connecte(3);
+    const { statut, corps } = await lire(await journal.POST(requete('POST', { corps: { date_journal: '2026-12-08' } }), ctx()));
+    expect(statut).toBe(409);
+    expect(corps.error.code).toBe('JOURNAL_EXISTANT');
+    expect(repos.journalRepo.create).not.toHaveBeenCalled();
+  });
+
+  it('journal : date à venir refusée (400)', async () => {
+    connecte(3);
+    expect((await lire(await journal.POST(requete('POST', { corps: { date_journal: '2999-01-01' } }), ctx()))).statut).toBe(400);
+    expect(repos.journalRepo.create).not.toHaveBeenCalled();
+  });
+
   it('journal : 403 pour l’ouvrier, 403 sur le chantier d’une autre entreprise', async () => {
     connecte(4);
     expect((await lire(await journal.POST(requete('POST', { corps: { resume: 'RAS' } }), ctx()))).statut).toBe(403);
     connecte(1);
     expect((await lire(await journal.POST(requete('POST', { corps: { resume: 'RAS' } }), ctx('6')))).statut).toBe(403);
     expect(repos.journalRepo.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Compléter une entrée du journal (PUT …/journal/[journalId])', () => {
+  const completer = (journalId, corps, id = '5') => entreeJournal.PUT(requete('PUT', { corps }), contexte({ id, journalId }));
+
+  it('401 sans session', async () => {
+    auth.getServerSession.mockResolvedValue(null);
+    expect((await lire(await completer('3', { meteo: 'pluie' }))).statut).toBe(401);
+  });
+
+  it('le conducteur complète l’entrée du chantier', async () => {
+    connecte(3);
+    const corps = { date_journal: '2026-12-08', meteo: 'pluie', travaux_realises: 'Ferraillage', id_chantier: 6 };
+    expect((await lire(await completer('3', corps))).statut).toBe(200);
+    expect(repos.journalRepo.update).toHaveBeenCalledWith(3, expect.objectContaining({ meteo: 'pluie', travaux_realises: 'Ferraillage' }));
+    expect(repos.journalRepo.update.mock.calls[0][1]).not.toHaveProperty('id_chantier');
+  });
+
+  it('404 pour l’entrée d’un autre chantier, 400 pour un identifiant invalide', async () => {
+    connecte(1);
+    expect((await lire(await completer('4', { meteo: 'pluie' }))).statut).toBe(404);
+    expect((await lire(await completer('3abc', { meteo: 'pluie' }))).statut).toBe(400);
+    expect(repos.journalRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('403 pour l’ouvrier et sur le chantier d’une autre entreprise', async () => {
+    connecte(4);
+    expect((await lire(await completer('3', { meteo: 'pluie' }))).statut).toBe(403);
+    connecte(1);
+    expect((await lire(await completer('4', { meteo: 'pluie' }, '6'))).statut).toBe(403);
+    expect(repos.journalRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('date à venir ou météo inconnue refusées (400)', async () => {
+    connecte(2);
+    expect((await lire(await completer('3', { date_journal: '2999-01-01' }))).statut).toBe(400);
+    expect((await lire(await completer('3', { meteo: 'neige' }))).statut).toBe(400);
+    expect(repos.journalRepo.update).not.toHaveBeenCalled();
   });
 });
 

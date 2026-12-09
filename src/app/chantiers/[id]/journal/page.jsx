@@ -1,17 +1,22 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
-import { Plus, BookOpen, Sun, Cloud, CloudRain, CloudLightning, Wind, User } from 'lucide-react';
+import { Plus, BookOpen, Sun, Cloud, CloudRain, CloudLightning, Wind, User, Pencil } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide, useDroits, dateSaisie } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, useDroits, useFenetreSaisie, dateSaisie } from '../../../components/app/AppKit';
+import { METEOS } from '../../../../../lib/journal-chantier';
 
-const METEO_OPTIONS = [
-  { value: 'ensoleille', label: 'Ensoleillé', Icone: Sun },
-  { value: 'nuageux',    label: 'Nuageux',    Icone: Cloud },
-  { value: 'pluie',      label: 'Pluie',      Icone: CloudRain },
-  { value: 'orage',      label: 'Orage',      Icone: CloudLightning },
-  { value: 'vent_fort',  label: 'Vent fort',  Icone: Wind },
-];
+// Libellé et icône de chaque météo acceptée par l'API (METEOS)
+const AFFICHAGE_METEO = {
+  ensoleille: { label: 'Ensoleillé', Icone: Sun },
+  nuageux:    { label: 'Nuageux',    Icone: Cloud },
+  pluie:      { label: 'Pluie',      Icone: CloudRain },
+  orage:      { label: 'Orage',      Icone: CloudLightning },
+  vent_fort:  { label: 'Vent fort',  Icone: Wind },
+};
+const METEO_OPTIONS = METEOS.map((value) => ({ value, ...AFFICHAGE_METEO[value] }));
+
+const CHAMPS = ['resume', 'travaux_realises', 'problemes', 'decisions', 'observations'];
 
 const FORM_VIDE = () => ({
   date_journal: dateSaisie(new Date()),
@@ -21,6 +26,13 @@ const FORM_VIDE = () => ({
   problemes: '',
   decisions: '',
   observations: '',
+});
+
+// Formulaire prérempli avec une entrée existante, pour la compléter
+const formDepuis = (journal) => ({
+  date_journal: dateSaisie(journal.date_journal),
+  meteo: journal.meteo || 'ensoleille',
+  ...Object.fromEntries(CHAMPS.map((c) => [c, journal[c] || ''])),
 });
 
 const fmtDate = (d) => new Date(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -37,11 +49,12 @@ function Bloc({ titre, texte }) {
 
 export default function ChantierJournalPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
-  const gerer = useDroits()('gererChantier');
+  const gerer = useDroits()('tenirJournal');
   const [journals, setJournals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [showModal, setShowModal] = useState(false);
+  const fenetre = useFenetreSaisie();
+  const [edition, setEdition] = useState(null);
   const [form, setForm] = useState(FORM_VIDE);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -63,23 +76,36 @@ export default function ChantierJournalPage({ params: paramsPromise }) {
 
   useEffect(() => { loadJournals(); }, [loadJournals]);
 
-  const handleChange = (field) => (event) => setForm((prev) => ({ ...prev, [field]: event.target.value }));
+  const handleChange = (field) => (event) => {
+    fenetre.onModifie(true);
+    setForm((prev) => ({ ...prev, [field]: event.target.value }));
+  };
 
-  const ouvrir = () => { setForm(FORM_VIDE()); setError(''); setShowModal(true); };
+  const modifier = (journal) => { setEdition(journal.id_journal); setForm(formDepuis(journal)); setError(''); fenetre.ouvrir(); };
+
+  // Une entrée par jour : si celle d'aujourd'hui existe, on la complète au lieu d'en créer une autre
+  const ouvrir = () => {
+    const duJour = journals.find((j) => dateSaisie(j.date_journal) === dateSaisie(new Date()));
+    if (duJour) { modifier(duJour); return; }
+    setEdition(null);
+    setForm(FORM_VIDE());
+    setError('');
+    fenetre.ouvrir();
+  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setSaving(true);
     setError('');
     try {
-      const res = await fetch(`/api/chantiers/${id}/journal`, {
-        method: 'POST',
+      const res = await fetch(edition ? `/api/chantiers/${id}/journal/${edition}` : `/api/chantiers/${id}/journal`, {
+        method: edition ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’ajout au journal');
-      setShowModal(false);
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur lors de l’enregistrement du journal');
+      fenetre.terminer();
       loadJournals();
     } catch (err) {
       setError(err.message || 'Erreur inattendue');
@@ -106,7 +132,7 @@ export default function ChantierJournalPage({ params: paramsPromise }) {
       ) : (
         <ol className="space-y-4">
           {journals.map((journal) => {
-            const meteo = METEO_OPTIONS.find((m) => m.value === journal.meteo);
+            const meteo = AFFICHAGE_METEO[journal.meteo];
             const Icone = meteo?.Icone || Cloud;
             return (
               <li key={journal.id_journal} className="rounded-xl border border-app-border bg-app-surface">
@@ -117,10 +143,17 @@ export default function ChantierJournalPage({ params: paramsPromise }) {
                       <Icone className="w-4 h-4 text-app-faint" aria-hidden="true" /> {meteo?.label || journal.meteo}
                     </p>
                   </div>
-                  <p className="inline-flex items-center gap-2 text-[15px] text-app-muted">
-                    <User className="w-4 h-4 text-app-faint" aria-hidden="true" />
-                    {`${journal.redacteur_prenom || 'Utilisateur'} ${journal.redacteur_nom || ''}`.trim()}
-                  </p>
+                  <div className="flex items-center gap-3">
+                    <p className="inline-flex items-center gap-2 text-[15px] text-app-muted">
+                      <User className="w-4 h-4 text-app-faint" aria-hidden="true" />
+                      {`${journal.redacteur_prenom || 'Utilisateur'} ${journal.redacteur_nom || ''}`.trim()}
+                    </p>
+                    {gerer && (
+                      <button type="button" onClick={() => modifier(journal)} className="btn btn-soft">
+                        <Pencil className="w-4 h-4" aria-hidden="true" /> Compléter
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="px-5 py-4 grid gap-4 md:grid-cols-2">
                   <Bloc titre="Résumé" texte={journal.resume} />
@@ -138,12 +171,12 @@ export default function ChantierJournalPage({ params: paramsPromise }) {
         </ol>
       )}
 
-      <Modal isOpen={gerer && showModal} onClose={() => setShowModal(false)} title="Nouvelle entrée du journal" size="lg">
+      <Modal isOpen={gerer && fenetre.ouvert} onClose={fenetre.fermer} title={edition ? 'Compléter le journal' : 'Nouvelle entrée du journal'} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
           <Alerte>{error}</Alerte>
           <div className="grid gap-4 sm:grid-cols-2">
             <Champ label="Date" htmlFor="j-date">
-              <input id="j-date" type="date" value={form.date_journal} onChange={handleChange('date_journal')} className="input-neu" required />
+              <input id="j-date" type="date" value={form.date_journal} max={dateSaisie(new Date())} onChange={handleChange('date_journal')} className="input-neu" required />
             </Champ>
             <Champ label="Météo" htmlFor="j-meteo">
               <select id="j-meteo" value={form.meteo} onChange={handleChange('meteo')} className="select-neu">
@@ -169,8 +202,10 @@ export default function ChantierJournalPage({ params: paramsPromise }) {
             </Champ>
           </div>
           <div className="flex justify-end gap-3 pt-2">
-            <button type="button" onClick={() => setShowModal(false)} className="btn btn-soft">Annuler</button>
-            <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Ajout…' : 'Ajouter au journal'}</button>
+            <button type="button" onClick={fenetre.fermer} className="btn btn-soft">Annuler</button>
+            <button type="submit" disabled={saving} className="btn btn-primary">
+              {saving ? 'Enregistrement…' : edition ? 'Enregistrer' : 'Ajouter au journal'}
+            </button>
           </div>
         </form>
       </Modal>

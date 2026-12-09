@@ -5,7 +5,7 @@ import { successResponse, createdResponse, errorResponse } from '../../../../../
 import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError } from '../../../../../../lib/errors/index.js';
-import { jourLocal } from '../../../../../../lib/dates.js';
+import { lireEntree, refuserJourDejaRempli } from '../../../../../../lib/journal-chantier.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -40,30 +40,16 @@ async function handlePOST(request, { params }) {
   }
 
   requireTenant(session);
-  requireRole(session, DROITS.gererChantier);
+  requireRole(session, DROITS.tenirJournal);
   const chantierId = await parseChantierId(params);
   await verifyChantierAcces(chantierId, session);
 
-  const body = await request.json();
-  const {
-    date_journal,
-    meteo,
-    resume,
-    travaux_realises,
-    problemes,
-    decisions,
-    observations,
-  } = body;
-
+  // Un jour déjà rempli se complète (PUT …/journal/[journalId]) : 409 JOURNAL_EXISTANT
+  const entree = lireEntree(await request.json());
+  await refuserJourDejaRempli(journalRepo, chantierId, entree.date_journal);
   const journal = await journalRepo.create({
+    ...entree,
     id_chantier: chantierId,
-    date_journal: date_journal || jourLocal(),
-    meteo: meteo || null,
-    resume: resume || null,
-    travaux_realises: travaux_realises || null,
-    problemes: problemes || null,
-    decisions: decisions || null,
-    observations: observations || null,
     redige_par: parseInt(session.user.id, 10),
   });
 
