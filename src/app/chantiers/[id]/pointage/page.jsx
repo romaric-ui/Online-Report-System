@@ -2,10 +2,12 @@
 
 import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Save, Clock, Check, ChevronLeft, ChevronRight, Users } from 'lucide-react';
+import { Save, Clock, Check, ChevronLeft, ChevronRight, Users, History, MapPin } from 'lucide-react';
 import Modal from '../../../components/Modal';
 import { Alerte, Chargement, dateSaisie, EnTetePage, EtatVide, useDroits } from '../../../components/app/AppKit';
 import { couvre, extensionPourJour, libellePeriode } from '../../../../../lib/affectations';
+import { STATUTS_POINTAGE_AVEC_HEURES } from '../../../../../lib/enums';
+import { chevauchent, libellePlage } from '../../../../../lib/pointage';
 
 const STATUTS = {
   present: { label: 'Présent', point: 'bg-app-success' },
@@ -41,6 +43,16 @@ function calcHeures(arrivee, depart) {
 }
 
 const fmtHeures = (h) => `${h.toFixed(2).replace('.', ',')} h`;
+const fmtMoment = (d) => new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const libelleStatut = (statut) => STATUTS[statut]?.label || statut;
+
+// Version d'un pointage en une ligne : « 08:00-16:00 · Présent · note »
+const resumePointage = (p) => [
+  STATUTS_POINTAGE_AVEC_HEURES.includes(p.statut) && p.heure_arrivee ? libellePlage(p) : null,
+  libelleStatut(p.statut),
+  p.note,
+].filter(Boolean).join(' · ');
+
 const fmtJour = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 // Affectations du chantier (une ligne par période) regroupées par ouvrier, la plus récente en tête
@@ -60,6 +72,10 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
   const [date, setDate] = useState(todayISO());
   const [affectations, setAffectations] = useState([]);
   const [pointages, setPointages] = useState({});
+  // Plages pointées le même jour sur d'autres chantiers, par ouvrier
+  const [ailleurs, setAilleurs] = useState({});
+  // Historique ouvert : { ouvrier, lignes } ; lignes null pendant le chargement
+  const [historique, setHistorique] = useState(null);
   const [rows, setRows] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState({});
@@ -94,8 +110,11 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error?.message);
       const map = {};
-      for (const p of json.data || []) map[p.id_ouvrier] = p;
+      for (const p of json.data?.pointages || []) map[p.id_ouvrier] = p;
+      const autres = {};
+      for (const a of json.data?.ailleurs || []) (autres[a.id_ouvrier] ??= []).push(a);
       setPointages(map);
+      setAilleurs(autres);
       return map;
     } catch (err) {
       // Sans ce message, des pointages bien enregistrés paraîtraient perdus (lignes vides)
@@ -116,13 +135,26 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
 
   const getRow = (oid) => rows[oid] || LIGNE_VIDE;
 
+  // Absent ou congé : pas d'heures de présence, elles sont vidées (l'API les ignorerait)
   const handleRowChange = (oid, field) => (e) => {
-    setRows((prev) => ({ ...prev, [oid]: { ...getRow(oid), [field]: e.target.value } }));
+    const ligne = { ...getRow(oid), [field]: e.target.value };
+    if (field === 'statut' && !STATUTS_POINTAGE_AVEC_HEURES.includes(ligne.statut)) {
+      ligne.heure_arrivee = '';
+      ligne.heure_depart = '';
+    }
+    setRows((prev) => ({ ...prev, [oid]: ligne }));
     setModifie((prev) => ({ ...prev, [oid]: true }));
   };
 
   // horsAffectation : réponse au choix demandé pour un jour hors affectation ('etendre' ou 'jour_seul')
   const handleSave = async (oid, horsAffectation) => {
+    // Remplacer un pointage enregistré se confirme (l'ancienne version reste dans l'historique)
+    const existant = pointages[oid];
+    if (existant && horsAffectation === undefined) {
+      const ouvrier = equipe.find((o) => o.id_ouvrier === oid);
+      const nom = ouvrier ? `${ouvrier.prenom} ${ouvrier.nom}` : 'cet ouvrier';
+      if (!window.confirm(`Remplacer le pointage enregistré de ${nom} (${resumePointage(existant)}) ?`)) return;
+    }
     setHorsPeriode(null);
     setSaving((prev) => ({ ...prev, [oid]: true }));
     setError('');
@@ -167,6 +199,20 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
       setError(err.message || 'Erreur inattendue');
     } finally {
       setSaving((prev) => ({ ...prev, [oid]: false }));
+    }
+  };
+
+  const ouvrirHistorique = async (ouvrier) => {
+    const p = pointages[ouvrier.id_ouvrier];
+    setHistorique({ ouvrier, actuel: p, lignes: null });
+    try {
+      const res = await fetch(`/api/chantiers/${id}/pointage/historique?id_pointage=${p.id_pointage}`);
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Impossible de charger l’historique');
+      setHistorique((h) => h && { ...h, lignes: json.data || [] });
+    } catch (err) {
+      setHistorique(null);
+      setError(err.message);
     }
   };
 
@@ -233,6 +279,11 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
               // Déjà en base et pas retouché : la ligne est pointée
               const pointe = Boolean(pointages[oid]) && !modifie[oid];
               const hors = !estCouvert(ouvrier);
+              const sansHeures = !STATUTS_POINTAGE_AVEC_HEURES.includes(row.statut);
+              // Plages du même jour sur d'autres chantiers, et celle qui chevauche la saisie en cours
+              const autresPlages = (ailleurs[oid] || []).filter((a) => STATUTS_POINTAGE_AVEC_HEURES.includes(a.statut) && a.heure_arrivee);
+              const conflit = autresPlages.find((a) => chevauchent(a, row));
+              const nbModifs = Number(pointages[oid]?.nb_modifications) || 0;
               const pfx = `pt-${oid}`;
 
               return (
@@ -250,16 +301,34 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
                       {hors && (
                         <p className="text-[13px] text-app-accent-text truncate">Hors affectation · {libellePeriode(ouvrier.periodes[0], todayISO())}</p>
                       )}
+                      {autresPlages.map((a) => (
+                        <p key={a.id_chantier} className="inline-flex items-center gap-1 text-[13px] text-app-muted">
+                          <MapPin className="w-3.5 h-3.5 text-app-faint shrink-0" aria-hidden="true" />
+                          <span className="truncate">Aussi sur {a.chantier_nom} : <span className="font-data">{libellePlage(a)}</span></span>
+                        </p>
+                      ))}
+                      {conflit && (
+                        <p role="alert" className="text-[13px] font-semibold text-app-danger">
+                          Chevauche {libellePlage(conflit)} sur {conflit.chantier_nom}
+                        </p>
+                      )}
+                      {nbModifs > 0 && (
+                        <button type="button" onClick={() => ouvrirHistorique(ouvrier)} className="inline-flex items-center gap-1 text-[13px] font-semibold text-app-accent-text hover:underline">
+                          <History className="w-3.5 h-3.5" aria-hidden="true" /> Modifié {nbModifs} fois
+                        </button>
+                      )}
                     </div>
                   </div>
 
                   <div>
                     <label htmlFor={`${pfx}-a`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Arrivée</label>
-                    <input id={`${pfx}-a`} type="time" value={row.heure_arrivee} onChange={handleRowChange(oid, 'heure_arrivee')} className="input-neu h-11 py-2" />
+                    <input id={`${pfx}-a`} type="time" value={row.heure_arrivee} onChange={handleRowChange(oid, 'heure_arrivee')} disabled={sansHeures}
+                      title={sansHeures ? 'Pas d’heures pour un absent ou un congé' : undefined} className="input-neu h-11 py-2 disabled:opacity-40 disabled:cursor-not-allowed" />
                   </div>
                   <div>
                     <label htmlFor={`${pfx}-d`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Départ</label>
-                    <input id={`${pfx}-d`} type="time" value={row.heure_depart} onChange={handleRowChange(oid, 'heure_depart')} className="input-neu h-11 py-2" />
+                    <input id={`${pfx}-d`} type="time" value={row.heure_depart} onChange={handleRowChange(oid, 'heure_depart')} disabled={sansHeures}
+                      title={sansHeures ? 'Pas d’heures pour un absent ou un congé' : undefined} className="input-neu h-11 py-2 disabled:opacity-40 disabled:cursor-not-allowed" />
                   </div>
                   <div>
                     <label htmlFor={`${pfx}-s`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Statut</label>
@@ -278,7 +347,7 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
                     <button
                       type="button"
                       onClick={() => handleSave(oid)}
-                      disabled={isSaving || pointe}
+                      disabled={isSaving || pointe || Boolean(conflit)}
                       className={`btn w-full h-11 ${pointe ? 'btn-soft text-app-success disabled:opacity-100' : 'btn-primary'}`}
                       aria-label={pointe
                         ? `Pointage de ${ouvrier.prenom} ${ouvrier.nom} enregistré`
@@ -303,6 +372,37 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
           )}
         </div>
       )}
+
+      <Modal isOpen={Boolean(historique)} onClose={() => setHistorique(null)} title="Historique du pointage" size="sm">
+        {historique && (
+          <div className="space-y-4">
+            <p className="text-[15px] text-app-text">
+              <strong className="font-semibold">{historique.ouvrier.prenom} {historique.ouvrier.nom}</strong>, le {fmtJour(date)}
+            </p>
+            <div className="rounded-lg border border-app-border px-4 py-3">
+              <p className="text-[13px] font-semibold uppercase tracking-[0.06em] text-app-faint">Actuel</p>
+              <p className="mt-1 text-[15px] text-app-text">{resumePointage(historique.actuel)}</p>
+            </div>
+            {historique.lignes === null ? (
+              <Chargement texte="Chargement de l’historique…" />
+            ) : (
+              <ol className="space-y-3">
+                {historique.lignes.map((h) => (
+                  <li key={h.id_historique} className="rounded-lg border border-app-border px-4 py-3">
+                    <p className="text-[15px] text-app-text">{resumePointage(h)}</p>
+                    <p className="mt-1 text-[13px] text-app-muted">
+                      Saisi par {h.saisi_par || 'un compte supprimé'} · remplacé le {fmtMoment(h.modifie_le)} par {h.modifie_par || 'un compte supprimé'}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div className="flex justify-end pt-2">
+              <button type="button" onClick={() => setHistorique(null)} className="btn btn-soft">Fermer</button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal isOpen={Boolean(horsPeriode)} onClose={() => setHorsPeriode(null)} title="Jour hors affectation" size="sm">
         {horsPeriode && (

@@ -150,7 +150,7 @@ describe('Tableau de bord', () => {
     expect(corps.data.alertes.map((a) => a.type)).toEqual(expect.arrayContaining(['budget', 'depense']));
   });
 
-  it('rappel : journal du jour à remplir pour un chantier en cours, pas le dimanche ni pour l’ouvrier', async () => {
+  it('rappel : journal du jour à remplir pour un chantier en cours, dimanche compris, pas pour l’ouvrier', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const parDefaut = repos.chantierRepo.raw.getMockImplementation();
@@ -168,7 +168,7 @@ describe('Tableau de bord', () => {
       expect(await rappels()).toEqual([]);
       vi.setSystemTime(new Date('2026-12-13T10:00:00'));
       connecte(3);
-      expect(await rappels()).toEqual([]);
+      expect((await rappels()).map((a) => a.id)).toEqual(['journal-5', 'journal-7']);
     } finally {
       vi.useRealTimers();
     }

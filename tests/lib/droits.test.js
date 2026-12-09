@@ -7,6 +7,8 @@ const ATTENDU = {
   supprimerChantier: [1],
   gererChantier: [1, 2],
   tenirJournal: [1, 2, 3],
+  ajouterPhoto: [1, 2, 3],
+  validerPhoto: [1],
   declarerIncident: [1, 2, 3, 4],
   suivreBudget: [1, 2, 3],
   gererBudget: [1],

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
-import { ENUMS, valeurEnum } from '../../lib/enums.js';
+import { ENUMS, valeurEnum, STATUTS_POINTAGE_AVEC_HEURES } from '../../lib/enums.js';
 import { ValidationError } from '../../lib/errors/index.js';
 
 describe('valeurEnum', () => {
@@ -91,5 +91,12 @@ describe('les listes des formulaires suivent ENUMS', () => {
   it('gravité par défaut du formulaire d’incident', () => {
     const source = readFileSync('src/app/components/chantier/FormulaireIncident.jsx', 'utf8');
     expect(ENUMS.gravite).toContain(source.match(/gravite:\s*'([^']+)'/)[1]);
+  });
+});
+
+describe('STATUTS_POINTAGE_AVEC_HEURES', () => {
+  it('présent et retard comptent des heures ; absent et congé non', () => {
+    expect(STATUTS_POINTAGE_AVEC_HEURES).toEqual(['present', 'retard']);
+    for (const statut of STATUTS_POINTAGE_AVEC_HEURES) expect(ENUMS.statut_pointage).toContain(statut);
   });
 });

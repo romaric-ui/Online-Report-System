@@ -7,9 +7,9 @@ import { valeurEnum } from '../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { enregistrerFichier, extensionImage, nomUnique } from '../../../../../../lib/fichiers.js';
+import { PHOTO_TAILLE_MAX } from '../../../../../../lib/photos.js';
 
 const photoRepo = new BaseRepository('PhotoChantier', 'id_photo');
-const MAX_PHOTO_SIZE = 15 * 1024 * 1024; // 15 Mo
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -67,7 +67,7 @@ async function savePhotoFile(chantierId, fileData) {
     throw new ValidationError('Fichier photo requis');
   }
 
-  if (buffer.length > MAX_PHOTO_SIZE) {
+  if (buffer.length > PHOTO_TAILLE_MAX) {
     throw new ValidationError('Photo trop volumineuse (max 15 Mo)');
   }
 
@@ -86,16 +86,20 @@ async function handleGET(request, { params }) {
 
   const { searchParams } = new URL(request.url);
   const typePhoto = searchParams.get('type_photo') || undefined;
-  const whereClauses = ['id_chantier = ?'];
+  const whereClauses = ['p.id_chantier = ?'];
   const paramsSql = [chantierId];
 
   if (typePhoto) {
-    whereClauses.push('type_photo = ?');
+    whereClauses.push('p.type_photo = ?');
     paramsSql.push(typePhoto);
   }
 
   const photos = await photoRepo.raw(
-    `SELECT * FROM PhotoChantier WHERE ${whereClauses.join(' AND ')} ORDER BY created_at DESC`,
+    `SELECT p.*, u.prenom AS auteur_prenom, u.nom AS auteur_nom
+     FROM PhotoChantier p
+     LEFT JOIN Utilisateur u ON u.id_utilisateur = p.prise_par
+     WHERE ${whereClauses.join(' AND ')}
+     ORDER BY p.created_at DESC`,
     paramsSql
   );
 
@@ -109,7 +113,7 @@ async function handlePOST(request, { params }) {
   }
 
   requireTenant(session);
-  requireRole(session, DROITS.gererChantier);
+  requireRole(session, DROITS.ajouterPhoto);
   const chantierId = await parseChantierId(params);
   await verifyChantierAcces(chantierId, session);
 

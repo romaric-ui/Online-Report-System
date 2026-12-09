@@ -325,8 +325,9 @@ async function handleGET() {
     id:      `hse-${r.id_checklist}`,
   }));
 
-  // Rappel : chantier en cours sans entrée de journal aujourd'hui (rien le dimanche), pour qui tient le journal
-  if (aLeDroit(session.user.roleEntreprise, 'tenirJournal') && new Date().getDay() !== 0) {
+  // Rappel : chantier en cours sans entrée de journal aujourd'hui, tous les jours (l'entreprise décide de ses jours
+  // travaillés), pour qui tient le journal
+  if (aLeDroit(session.user.roleEntreprise, 'tenirJournal')) {
     const aujourdhui = jourLocal();
     chantiers
       .filter((c) => c.statut === 'en_cours' && (!c.dernier_journal_date || jourLocal(c.dernier_journal_date) < aujourdhui))

@@ -19,12 +19,15 @@ vi.mock('../../lib/repositories/ouvrier.repository.js', () => {
 vi.mock('../../lib/repositories/pointage.repository.js', () => {
   repos.pointageRepo = {
     findByChantierAndDate: vi.fn(), enregistrer: vi.fn(), affectations: vi.fn(),
-    etendreAffectation: vi.fn(), transaction: vi.fn(),
+    etendreAffectation: vi.fn(), transaction: vi.fn(), duJour: vi.fn(), archiver: vi.fn(),
+    ailleursLeMemeJour: vi.fn(), findOneBy: vi.fn(), historique: vi.fn(),
   };
   return { pointageRepo: repos.pointageRepo };
 });
 
 const { GET, POST } = await import('../../src/app/api/chantiers/[id]/pointage/route.js');
+const historique = await import('../../src/app/api/chantiers/[id]/pointage/historique/route.js');
+const { MEMBRES } = await import('../helpers/chantiers.js');
 
 // Aujourd'hui : 31 octobre 2026. Ouvrier 1 (entreprise 1) affecté au chantier 5 depuis le 1er octobre ; ouvrier 2 : autre entreprise ; ouvrier 3 : entreprise 1, non affecté.
 beforeEach(() => {
@@ -43,7 +46,17 @@ beforeEach(() => {
   repos.pointageRepo.etendreAffectation.mockReset();
   repos.pointageRepo.transaction.mockReset().mockImplementation(async (fn) => fn('trans'));
   repos.pointageRepo.findByChantierAndDate.mockReset().mockResolvedValue([]);
+  repos.pointageRepo.duJour.mockReset().mockResolvedValue([]);
+  repos.pointageRepo.archiver.mockReset();
+  repos.pointageRepo.ailleursLeMemeJour.mockReset().mockResolvedValue([]);
+  repos.pointageRepo.historique.mockReset().mockResolvedValue([]);
+  // Pointage 70 sur le chantier 5, 71 sur le chantier 6
+  repos.pointageRepo.findOneBy.mockReset().mockImplementation(async (_w, [id, c]) => (
+    (id === 70 && c === 5) || (id === 71 && c === 6) ? { id_pointage: id, id_chantier: c } : null));
 });
+
+// Pointage du même ouvrier, le même jour, sur le chantier 7 (« Entrepôt ») de la même entreprise
+const AILLEURS = { id_pointage: 61, id_chantier: 7, chantier_nom: 'Entrepôt', heure_arrivee: '08:00:00', heure_depart: '15:00:00', statut: 'present' };
 afterEach(() => vi.useRealTimers());
 
 const pointer = (corps, id = '5') => POST(requete('POST', { corps }), contexte({ id }));
@@ -135,5 +148,84 @@ describe('POST /api/chantiers/[id]/pointage', () => {
 
   it('403 pour le chantier d’une autre entreprise', async () => {
     expect((await lire(await pointer(PRESENCE, '6'))).statut).toBe(403);
+  });
+});
+
+describe('Plusieurs chantiers le même jour : pas de chevauchement', () => {
+  it('409 CHEVAUCHEMENT si les heures chevauchent un autre chantier, rien n’est enregistré', async () => {
+    repos.pointageRepo.duJour.mockResolvedValue([AILLEURS]);
+    const { statut, corps } = await lire(await pointer({ ...PRESENCE, heure_arrivee: '14:00', heure_depart: '18:00' }));
+    expect(statut).toBe(409);
+    expect(corps.error.code).toBe('CHEVAUCHEMENT');
+    expect(corps.error.message).toContain('08:00-15:00 sur Entrepôt');
+    expect(repos.pointageRepo.enregistrer).not.toHaveBeenCalled();
+  });
+
+  it('accepté quand la plage commence à l’heure de départ de l’autre chantier', async () => {
+    repos.pointageRepo.duJour.mockResolvedValue([AILLEURS]);
+    expect((await lire(await pointer({ ...PRESENCE, heure_arrivee: '15:00', heure_depart: '18:00' }))).statut).toBe(201);
+  });
+
+  it('autre chantier sans heure de départ : l’ouvrier y est encore, plage refusée', async () => {
+    repos.pointageRepo.duJour.mockResolvedValue([{ ...AILLEURS, heure_depart: null }]);
+    expect((await lire(await pointer({ ...PRESENCE, heure_arrivee: '16:00', heure_depart: '18:00' }))).statut).toBe(409);
+  });
+
+  it('absent ailleurs, ou absent ici : pas de chevauchement', async () => {
+    repos.pointageRepo.duJour.mockResolvedValue([{ ...AILLEURS, statut: 'absent', heure_arrivee: null, heure_depart: null }]);
+    expect((await lire(await pointer(PRESENCE))).statut).toBe(201);
+    repos.pointageRepo.duJour.mockResolvedValue([AILLEURS]);
+    expect((await lire(await pointer({ ...PRESENCE, statut: 'absent' }))).statut).toBe(201);
+  });
+
+  it('chef non affecté à l’autre chantier : son nom n’est pas révélé', async () => {
+    auth.getServerSession.mockResolvedValue(sessionMembre(2, 1));
+    repos.pointageRepo.duJour.mockResolvedValue([AILLEURS]);
+    const { corps } = await lire(await pointer({ ...PRESENCE, heure_arrivee: '09:00', heure_depart: '12:00' }));
+    expect(corps.error.message).toContain('sur un autre chantier');
+    expect(corps.error.message).not.toContain('Entrepôt');
+    MEMBRES.add('7:10');
+    expect((await lire(await pointer({ ...PRESENCE, heure_arrivee: '09:00', heure_depart: '12:00' }))).corps.error.message).toContain('Entrepôt');
+  });
+
+  it('GET : renvoie les plages des autres chantiers, nom masqué pour un chef non affecté', async () => {
+    repos.pointageRepo.ailleursLeMemeJour.mockResolvedValue([{ ...AILLEURS, id_ouvrier: 1 }]);
+    const lireJour = async () => (await lire(await GET(requete('GET', { url: 'http://localhost/x?date=2026-10-30' }), contexte({ id: '5' })))).corps.data;
+    expect((await lireJour()).ailleurs[0].chantier_nom).toBe('Entrepôt');
+    expect(repos.pointageRepo.ailleursLeMemeJour).toHaveBeenCalledWith(5, '2026-10-30', 1);
+    auth.getServerSession.mockResolvedValue(sessionMembre(2, 1));
+    expect((await lireJour()).ailleurs[0].chantier_nom).toBe('un autre chantier');
+  });
+});
+
+describe('Historique des corrections', () => {
+  const EXISTANT = { id_pointage: 70, id_chantier: 5, heure_arrivee: '07:30:00', heure_depart: '16:00:00', statut: 'present', note: null, pointe_par: 12 };
+
+  it('un pointage corrigé archive l’ancienne version, avec l’auteur de la correction', async () => {
+    repos.pointageRepo.duJour.mockResolvedValue([EXISTANT]);
+    await pointer({ ...PRESENCE, heure_depart: '17:00' });
+    expect(repos.pointageRepo.archiver).toHaveBeenCalledWith(EXISTANT, 10, 'trans');
+    expect(repos.pointageRepo.enregistrer).toHaveBeenCalled();
+  });
+
+  it('même saisie renvoyée : rien n’est archivé ; premier pointage : rien non plus', async () => {
+    repos.pointageRepo.duJour.mockResolvedValue([EXISTANT]);
+    await pointer(PRESENCE);
+    repos.pointageRepo.duJour.mockResolvedValue([]);
+    await pointer(PRESENCE);
+    expect(repos.pointageRepo.archiver).not.toHaveBeenCalled();
+  });
+
+  it('GET historique : pointage du chantier seulement, identifiant vérifié, droit pointer', async () => {
+    const consulter = (idPointage, id = '5') => historique.GET(
+      requete('GET', { url: `http://localhost/x?id_pointage=${idPointage}` }), contexte({ id }));
+    expect((await lire(await consulter('70'))).statut).toBe(200);
+    expect(repos.pointageRepo.historique).toHaveBeenCalledWith(70);
+    expect((await lire(await consulter('71'))).statut).toBe(404);
+    expect((await lire(await consulter('70abc'))).statut).toBe(400);
+    auth.getServerSession.mockResolvedValue(sessionMembre(4, 1));
+    expect((await lire(await consulter('70'))).statut).toBe(403);
+    auth.getServerSession.mockResolvedValue(null);
+    expect((await lire(await consulter('70'))).statut).toBe(401);
   });
 });

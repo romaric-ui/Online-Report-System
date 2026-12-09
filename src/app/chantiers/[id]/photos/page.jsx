@@ -1,9 +1,11 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
-import { Camera, UploadCloud } from 'lucide-react';
+import { useSession } from 'next-auth/react';
+import { Camera, UploadCloud, Trash2, BadgeCheck, Undo2 } from 'lucide-react';
 import Modal from '../../../components/Modal';
-import { Alerte, Champ, Chargement, EnTetePage, EtatVide, useDroits } from '../../../components/app/AppKit';
+import { Alerte, Champ, Chargement, EnTetePage, EtatVide, Pastille, useDroits } from '../../../components/app/AppKit';
+import { PHOTO_TYPES_ACCEPTES, erreurPhoto, estValidee, peutSupprimerPhoto } from '../../../../../lib/photos';
 
 const PHOTO_TYPES = [
   { value: 'avant',    label: 'Avant' },
@@ -18,7 +20,11 @@ const FORM_VIDE = { type_photo: 'pendant', legende: '', fichier: null };
 
 export default function ChantierPhotosPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
-  const gerer = useDroits()('gererChantier');
+  const peut = useDroits();
+  const gerer = peut('ajouterPhoto');
+  const valider = peut('validerPhoto');
+  const { data: session } = useSession();
+  const [actionErreur, setActionErreur] = useState('');
   const [photos, setPhotos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -54,15 +60,20 @@ export default function ChantierPhotosPage({ params: paramsPromise }) {
 
   const ouvrir = () => { setForm(FORM_VIDE); setApercu(null); setError(''); setShowModal(true); };
 
+  // Taille et format vérifiés dès le choix : un fichier refusé n'est jamais envoyé
   const handleFileChange = (event) => {
-    const fichier = event.target.files?.[0] || null;
+    const choisi = event.target.files?.[0] || null;
+    const refus = erreurPhoto(choisi);
+    const fichier = refus ? null : choisi;
+    if (refus) event.target.value = '';
+    setError(refus);
     setForm((prev) => ({ ...prev, fichier }));
     setApercu(fichier ? URL.createObjectURL(fichier) : null);
   };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!form.fichier) { setError('Choisissez une image (JPEG, PNG ou WebP).'); return; }
+    if (!form.fichier) { setError('Choisissez une image (JPG, PNG ou WebP).'); return; }
     setError('');
     setSaving(true);
     try {
@@ -81,6 +92,48 @@ export default function ChantierPhotosPage({ params: paramsPromise }) {
       setSaving(false);
     }
   };
+
+  // Valider ou retirer la validation (admin), supprimer (règle de peutSupprimerPhoto, refaite par l'API)
+  const agir = async (photo, methode, corps) => {
+    setActionErreur('');
+    try {
+      const res = await fetch(`/api/chantiers/${id}/photos/${photo.id_photo}`, {
+        method: methode,
+        headers: corps ? { 'Content-Type': 'application/json' } : undefined,
+        body: corps ? JSON.stringify(corps) : undefined,
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Action impossible');
+      setAgrandie(null);
+      loadPhotos();
+    } catch (err) {
+      setActionErreur(err.message || 'Erreur inattendue');
+    }
+  };
+
+  const supprimer = (photo) => {
+    const avertissement = estValidee(photo) ? ' Elle a été validée.' : '';
+    if (window.confirm(`Supprimer définitivement cette photo ?${avertissement}`)) agir(photo, 'DELETE');
+  };
+
+  const actionsPhoto = (photo) => (
+    <div className="flex flex-wrap gap-2">
+      {valider && (estValidee(photo) ? (
+        <button type="button" onClick={() => agir(photo, 'PUT', { validee: false })} className="btn btn-soft">
+          <Undo2 className="w-4 h-4" aria-hidden="true" /> Retirer la validation
+        </button>
+      ) : (
+        <button type="button" onClick={() => agir(photo, 'PUT', { validee: true })} className="btn btn-soft">
+          <BadgeCheck className="w-4 h-4" aria-hidden="true" /> Valider
+        </button>
+      ))}
+      {peutSupprimerPhoto(photo, session) && (
+        <button type="button" onClick={() => supprimer(photo)} className="btn btn-soft text-app-danger">
+          <Trash2 className="w-4 h-4" aria-hidden="true" /> Supprimer
+        </button>
+      )}
+    </div>
+  );
 
   const filtres = [{ value: '', label: 'Toutes' }, ...PHOTO_TYPES];
 
@@ -109,6 +162,7 @@ export default function ChantierPhotosPage({ params: paramsPromise }) {
       </div>
 
       {loadError && <div className="mb-5"><Alerte>{loadError}</Alerte></div>}
+      {actionErreur && <div className="mb-5"><Alerte>{actionErreur}</Alerte></div>}
 
       {loading ? (
         <Chargement texte="Chargement des photos…" />
@@ -125,10 +179,15 @@ export default function ChantierPhotosPage({ params: paramsPromise }) {
               </button>
               <div className="px-4 py-3">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="rounded-full border border-app-border px-2.5 py-0.5 text-[13px] font-medium text-app-muted">{typeLabel(photo.type_photo)}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="rounded-full border border-app-border px-2.5 py-0.5 text-[13px] font-medium text-app-muted">{typeLabel(photo.type_photo)}</span>
+                    {estValidee(photo) && <Pastille ton="ok">Validée</Pastille>}
+                  </span>
                   <span className="font-data text-[13px] text-app-faint">{fmtDate(photo.created_at)}</span>
                 </div>
                 <p className="mt-2 text-[15px] text-app-text line-clamp-2">{photo.legende || <span className="text-app-faint">Sans légende</span>}</p>
+                {photo.auteur_prenom && <p className="mt-1 text-[13px] text-app-faint">Par {photo.auteur_prenom} {photo.auteur_nom}</p>}
+                <div className="mt-3">{actionsPhoto(photo)}</div>
               </div>
             </li>
           ))}
@@ -138,8 +197,8 @@ export default function ChantierPhotosPage({ params: paramsPromise }) {
       <Modal isOpen={gerer && showModal} onClose={() => setShowModal(false)} title="Ajouter une photo">
         <form onSubmit={handleSubmit} className="space-y-4">
           <Alerte>{error}</Alerte>
-          <Champ label="Image" htmlFor="p-fichier" aide="JPEG, PNG ou WebP, 15 Mo maximum.">
-            <input id="p-fichier" type="file" accept="image/jpeg,image/png,image/webp" onChange={handleFileChange}
+          <Champ label="Image" htmlFor="p-fichier" aide="JPG (ou JPEG), PNG ou WebP, 15 Mo maximum.">
+            <input id="p-fichier" type="file" accept={PHOTO_TYPES_ACCEPTES.join(',')} onChange={handleFileChange}
               className="block w-full text-[15px] text-app-muted file:mr-4 file:h-10 file:px-4 file:rounded-lg file:border file:border-app-border-strong file:bg-app-surface file:text-app-text file:font-semibold hover:file:bg-app-hover" />
           </Champ>
           {/* eslint-disable-next-line @next/next/no-img-element -- aperçu local (blob:) */}
@@ -154,7 +213,7 @@ export default function ChantierPhotosPage({ params: paramsPromise }) {
           </Champ>
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={() => setShowModal(false)} className="btn btn-soft">Annuler</button>
-            <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Envoi…' : 'Ajouter la photo'}</button>
+            <button type="submit" disabled={saving || !form.fichier} className="btn btn-primary">{saving ? 'Envoi…' : 'Ajouter la photo'}</button>
           </div>
         </form>
       </Modal>
