@@ -15,7 +15,7 @@ console.log('✅ Connecté à la base de données');
 try {
   // ── 1. Entreprise démo ──────────────────────────────────────────────────
   const [entrepriseResult] = await db.query(
-    `INSERT INTO entreprise (nom, slug, pays, telephone, email_contact, couleur_principale, actif)
+    `INSERT INTO Entreprise (nom, slug, pays, telephone, email_contact, couleur_principale, actif)
      VALUES (?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE nom = nom`,
     ['SGTEC Démo', 'sgtec-demo', 'Bénin', '+229 97 00 00 00', 'demo@sgtec.com', '#2563eb', 1]
@@ -23,13 +23,19 @@ try {
 
   let entrepriseId;
   if (entrepriseResult.insertId === 0) {
-    const [rows] = await db.query(`SELECT id_entreprise FROM entreprise WHERE slug = 'sgtec-demo'`);
+    const [rows] = await db.query(`SELECT id_entreprise FROM Entreprise WHERE slug = 'sgtec-demo'`);
     entrepriseId = rows[0].id_entreprise;
     console.log(`ℹ️  Entreprise démo déjà existante (id: ${entrepriseId})`);
   } else {
     entrepriseId = entrepriseResult.insertId;
     console.log(`✅ Entreprise démo créée (id: ${entrepriseId})`);
   }
+
+  // Auteur des entrées de démo (journal, incidents, checklists) : un compte réel est obligatoire
+  // (clés étrangères vers Utilisateur). Sans auteur, MySQL non strict enregistrait 0.
+  const [admins] = await db.query('SELECT id_utilisateur FROM Utilisateur WHERE id_role = 1 ORDER BY id_utilisateur LIMIT 1');
+  if (!admins.length) throw new Error('Aucun administrateur : créez-le d\'abord avec scripts/create-admin.js');
+  const auteurId = admins[0].id_utilisateur;
 
   // ── 2. Chantier démo ────────────────────────────────────────────────────
   const [chantierResult] = await db.query(
@@ -182,45 +188,47 @@ try {
 
   for (const j of journaux) {
     await db.query(
-      `INSERT INTO JournalChantier (date_journal, meteo, travaux_realises, problemes, decisions, id_chantier)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [j.date, j.meteo, j.travaux, j.problemes, j.decisions, chantierId]
+      `INSERT INTO JournalChantier (date_journal, meteo, travaux_realises, problemes, decisions, id_chantier, redige_par)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [j.date, j.meteo, j.travaux, j.problemes, j.decisions, chantierId, auteurId]
     );
   }
   console.log(`✅ ${journaux.length} entrées journal créées`);
 
   // ── 8. Incidents HSE ─────────────────────────────────────────────────────
   const incidents = [
-    { type_incident: 'accident', date_incident: '2024-03-12', gravite: 'mineur', statut: 'clos', description: 'Ouvrier a glissé sur échafaudage. Légère entorse cheville. Soins sur place. Reprise travail J+3.', lieu: 'Échafaudage R+1', mesures_immediates: 'Soins premiers secours sur place', declare_par: 1 },
-    { type_incident: 'situation_dangereuse', date_incident: '2024-04-05', gravite: 'mineur', statut: 'clos', description: 'Deux ouvriers sans lunettes de protection lors du coulage. Avertissement verbal. EPI fournis.', lieu: 'Zone coulage béton RDC', mesures_immediates: 'Avertissement verbal. EPI fournis immédiatement.', declare_par: 1 },
-    { type_incident: 'presqu_accident', date_incident: '2024-04-22', gravite: 'grave', statut: 'clos', description: 'Fissure détectée sur coffrage poteau avant coulage. Arrêt chantier 4h. Coffrage remplacé. Aucun blessé.', lieu: 'Poteau P14 RDC', mesures_immediates: 'Arrêt immédiat coulage. Remplacement coffrage.', declare_par: 1 },
-    { type_incident: 'accident', date_incident: '2024-05-10', gravite: 'mineur', statut: 'clos', description: 'Coupure superficielle lors découpe fer. Soins premiers secours sur place. Reprise immédiate.', lieu: 'Zone ferraillage R+1', mesures_immediates: 'Soins sur place. Pansement posé.', declare_par: 1 },
-    { type_incident: 'situation_dangereuse', date_incident: '2024-05-25', gravite: 'moyen', statut: 'declare', description: 'Parpaings stockés sans protection en R+2. Risque chute sur ouvriers en dessous. Mise en sécurité en cours.', lieu: 'Plancher R+2', mesures_immediates: 'Zone balisée. Mise en sécurité en cours.', declare_par: 1 },
+    { type_incident: 'accident', date_incident: '2024-03-12', gravite: 'mineur', statut: 'clos', description: 'Ouvrier a glissé sur échafaudage. Légère entorse cheville. Soins sur place. Reprise travail J+3.', lieu: 'Échafaudage R+1', mesures_immediates: 'Soins premiers secours sur place' },
+    { type_incident: 'situation_dangereuse', date_incident: '2024-04-05', gravite: 'mineur', statut: 'clos', description: 'Deux ouvriers sans lunettes de protection lors du coulage. Avertissement verbal. EPI fournis.', lieu: 'Zone coulage béton RDC', mesures_immediates: 'Avertissement verbal. EPI fournis immédiatement.' },
+    { type_incident: 'presqu_accident', date_incident: '2024-04-22', gravite: 'grave', statut: 'clos', description: 'Fissure détectée sur coffrage poteau avant coulage. Arrêt chantier 4h. Coffrage remplacé. Aucun blessé.', lieu: 'Poteau P14 RDC', mesures_immediates: 'Arrêt immédiat coulage. Remplacement coffrage.' },
+    { type_incident: 'accident', date_incident: '2024-05-10', gravite: 'mineur', statut: 'clos', description: 'Coupure superficielle lors découpe fer. Soins premiers secours sur place. Reprise immédiate.', lieu: 'Zone ferraillage R+1', mesures_immediates: 'Soins sur place. Pansement posé.' },
+    { type_incident: 'situation_dangereuse', date_incident: '2024-05-25', gravite: 'moyen', statut: 'declare', description: 'Parpaings stockés sans protection en R+2. Risque chute sur ouvriers en dessous. Mise en sécurité en cours.', lieu: 'Plancher R+2', mesures_immediates: 'Zone balisée. Mise en sécurité en cours.' },
   ];
 
   for (const inc of incidents) {
     await db.query(
       `INSERT INTO IncidentSecurite (type_incident, date_incident, gravite, statut, description, lieu, mesures_immediates, declare_par, id_chantier)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [inc.type_incident, inc.date_incident, inc.gravite, inc.statut, inc.description, inc.lieu, inc.mesures_immediates, inc.declare_par, chantierId]
+      [inc.type_incident, inc.date_incident, inc.gravite, inc.statut, inc.description, inc.lieu, inc.mesures_immediates, auteurId, chantierId]
     );
   }
   console.log(`✅ ${incidents.length} incidents HSE créés`);
 
   // ── 9. Checklists sécurité ───────────────────────────────────────────────
   const checklists = [
-    { date: '2024-05-20', type: 'Quotidienne', statut: 'conforme', score: 92 },
-    { date: '2024-05-22', type: 'Hebdomadaire', statut: 'non_conforme', score: 74 },
-    { date: '2024-05-27', type: 'Quotidienne', statut: 'conforme', score: 88 },
-    { date: '2024-05-29', type: 'Quotidienne', statut: 'conforme', score: 95 },
-    { date: '2024-05-31', type: 'Mensuelle', statut: 'conforme', score: 89 },
+    // Valeurs des ENUM de 008_hse.sql (type : quotidienne, ouverture, specifique, audit ;
+    // statut : en_cours, complete, non_conforme)
+    { date: '2024-05-20', type: 'quotidienne', statut: 'complete', score: 92 },
+    { date: '2024-05-22', type: 'specifique', statut: 'non_conforme', score: 74 },
+    { date: '2024-05-27', type: 'quotidienne', statut: 'complete', score: 88 },
+    { date: '2024-05-29', type: 'quotidienne', statut: 'complete', score: 95 },
+    { date: '2024-05-31', type: 'audit', statut: 'complete', score: 89 },
   ];
 
   for (const c of checklists) {
     await db.query(
-      `INSERT INTO ChecklistSecurite (date_checklist, type_checklist, statut, score, id_chantier)
-       VALUES (?, ?, ?, ?, ?)`,
-      [c.date, c.type, c.statut, c.score, chantierId]
+      `INSERT INTO ChecklistSecurite (date_checklist, type_checklist, statut, score, id_chantier, remplie_par)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [c.date, c.type, c.statut, c.score, chantierId, auteurId]
     );
   }
   console.log(`✅ ${checklists.length} checklists créées`);

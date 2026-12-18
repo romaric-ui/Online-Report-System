@@ -1,11 +1,11 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { materielRepo } from '../../../../../lib/repositories/materiel.repository.js';
-import { apiHandler, successResponse } from '../../../../../lib/api-response.js';
+import { apiHandler, successResponse, estEnUsage } from '../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
 import { DROITS } from '../../../../../lib/droits.js';
 import { valeurEnum } from '../../../../../lib/enums.js';
-import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../lib/errors/index.js';
+import { AuthenticationError, AuthorizationError, ConflictError, ValidationError } from '../../../../../lib/errors/index.js';
 
 async function parseMaterielId(params) {
   const resolvedParams = await params;
@@ -72,7 +72,15 @@ async function handleDELETE(request, { params }) {
   const materielId = await parseMaterielId(params);
   await verifyMaterielEntreprise(materielId, entrepriseId);
 
-  await materielRepo.delete(materielId);
+  // Un matériel déjà sorti sur un chantier garde son historique : il se passe hors service
+  try {
+    await materielRepo.delete(materielId);
+  } catch (error) {
+    if (estEnUsage(error)) {
+      throw new ConflictError('Ce matériel a déjà été sorti sur un chantier : passez-le hors service', 'MATERIEL_SORTI');
+    }
+    throw error;
+  }
   return successResponse({ message: 'Matériel supprimé avec succès' });
 }
 

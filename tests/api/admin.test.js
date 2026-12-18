@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { requete, contexte, sessionAdmin, sessionMembre, lire } from '../helpers/api.js';
-import { fausseConnexion } from '../helpers/fausse-connexion.js';
 import { NotFoundError } from '../../lib/errors/index.js';
 
 const auth = vi.hoisted(() => ({ getServerSession: vi.fn() }));
@@ -49,7 +48,6 @@ const COMPTES = {
   40: { id_utilisateur: 40, id_role: 2, id_entreprise: null },
 };
 
-let trans;
 beforeEach(() => {
   auth.getServerSession.mockReset().mockResolvedValue(sessionAdmin());
   limite.rateLimitCheck.mockReset().mockResolvedValue({ allowed: true });
@@ -59,12 +57,7 @@ beforeEach(() => {
     if (!COMPTES[id]) throw new NotFoundError('Utilisateur introuvable');
     return { ...COMPTES[id] };
   });
-  // Autres admins actifs de l'entreprise : aucun pour la 4, un pour la 5
-  repos.userRepo.raw.mockImplementation(async (sql, [entreprise]) => (
-    sql.includes('COUNT(*) AS autres') ? [{ autres: entreprise === 5 ? 1 : 0 }] : []
-  ));
-  trans = fausseConnexion();
-  repos.userRepo.transaction.mockImplementation(async (fn) => fn(trans));
+  repos.userRepo.raw.mockResolvedValue([]);
   repos.messageRepo.create.mockResolvedValue({ id_message: 9 });
   repos.messageRepo.raw.mockResolvedValue([{ nom: 'Agbo', prenom: 'Koffi', email: 'koffi@chantier.bj' }]);
   repos.notifRepo.raw.mockResolvedValue([{ count: 0 }]);
@@ -106,22 +99,20 @@ describe('Blocage', () => {
   });
 });
 
-describe('Suppression', () => {
-  const supprimer = (id) => utilisateur.DELETE(requete('DELETE'), contexte({ id: String(id) }));
-
-  it('refusée pour un autre administrateur et pour le seul admin d’une entreprise', async () => {
-    expect((await lire(await supprimer(2))).statut).toBe(403);
-    expect((await lire(await supprimer(30))).statut).toBe(409);
-    expect(repos.userRepo.transaction).not.toHaveBeenCalled();
+// Un compte n'est jamais supprimé (traçabilité, risques juridiques) : il se bloque
+describe('Suppression d’un compte', () => {
+  it('n’existe pas dans l’API', () => {
+    expect(utilisateur.DELETE).toBeUndefined();
+    expect(utilisateur.PUT).toBeTypeOf('function');
   });
 
-  it('compte et rapports supprimés dans la même transaction', async () => {
-    expect((await lire(await supprimer(31))).statut).toBe(200);
-    expect(trans.requetes.map((q) => q.sql)).toEqual([
-      'DELETE FROM Rapport WHERE id_utilisateur = ?',
-      'DELETE FROM Utilisateur WHERE id_utilisateur = ?',
-    ]);
-    expect((await lire(await supprimer(40))).statut).toBe(200);
+  it('aucune requête du code ne supprime un compte', async () => {
+    const { readFileSync, readdirSync, statSync } = await import('fs');
+    const { join } = await import('path');
+    const fichiers = (d) => readdirSync(d).flatMap((f) => (statSync(join(d, f)).isDirectory() ? fichiers(join(d, f)) : [join(d, f)]));
+    const fautifs = ['lib', 'src'].flatMap(fichiers)
+      .filter((f) => /DELETE\s+FROM\s+`?Utilisateur\b/i.test(readFileSync(f, 'utf8')));
+    expect(fautifs).toEqual([]);
   });
 });
 

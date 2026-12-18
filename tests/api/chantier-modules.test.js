@@ -103,6 +103,14 @@ describe('Chantier (/api/chantiers/[id])', () => {
     expect(repos.chantierRepo.delete).toHaveBeenCalledWith(5);
   });
 
+  it('suppression : 409 pour un chantier qui a un historique (refus de la base)', async () => {
+    connecte(1);
+    repos.chantierRepo.delete.mockRejectedValueOnce(Object.assign(new Error('fk'), { code: 'ER_ROW_IS_REFERENCED_2' }));
+    const res = await lire(await supprimer());
+    expect(res.statut).toBe(409);
+    expect(res.corps.error).toMatchObject({ code: 'CHANTIER_HISTORIQUE', message: expect.stringContaining('Terminé ou Annulé') });
+  });
+
   it('modification : 403 pour le conducteur, 200 pour le chef', async () => {
     connecte(3);
     expect((await lire(await modifier({ nom: 'Villa R+3' }))).statut).toBe(403);

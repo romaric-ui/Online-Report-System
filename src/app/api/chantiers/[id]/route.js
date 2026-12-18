@@ -1,11 +1,11 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../../lib/repositories/chantier.repository.js';
-import { successResponse, errorResponse } from '../../../../../lib/api-response.js';
+import { successResponse, errorResponse, estEnUsage } from '../../../../../lib/api-response.js';
 import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../lib/tenant.js';
 import { valeurEnum } from '../../../../../lib/enums.js';
 import { DROITS } from '../../../../../lib/droits.js';
-import { AuthenticationError, ValidationError } from '../../../../../lib/errors/index.js';
+import { AuthenticationError, ConflictError, ValidationError } from '../../../../../lib/errors/index.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -74,7 +74,16 @@ async function handleDELETE(request, { params }) {
   requireRole(session, DROITS.supprimerChantier);
   const chantierId = await parseChantierId(params);
   await verifyChantierAcces(chantierId, session);
-  await chantierRepo.delete(chantierId);
+  // Un chantier qui a un historique (pointages, dépenses, sécurité, journal, photos, documents,
+  // rapports) ne s'efface pas : la base le refuse ; il se clôt (Terminé ou Annulé)
+  try {
+    await chantierRepo.delete(chantierId);
+  } catch (error) {
+    if (estEnUsage(error)) {
+      throw new ConflictError('Ce chantier a un historique : passez-le en Terminé ou Annulé', 'CHANTIER_HISTORIQUE');
+    }
+    throw error;
+  }
 
   return successResponse({ message: 'Chantier supprimé avec succès' });
 }

@@ -18,11 +18,11 @@ const parEntreprise = async (id) => {
   return { id_entreprise: id, nom: 'Hounkpè', taux_horaire: 2500 };
 };
 vi.mock('../../lib/repositories/ouvrier.repository.js', () => {
-  repos.ouvrierRepo = { findById: vi.fn(), findByEntreprise: vi.fn(), update: vi.fn(), create: vi.fn() };
+  repos.ouvrierRepo = { findById: vi.fn(), findByEntreprise: vi.fn(), update: vi.fn(), create: vi.fn(), delete: vi.fn() };
   return { ouvrierRepo: repos.ouvrierRepo };
 });
 vi.mock('../../lib/repositories/materiel.repository.js', () => {
-  repos.materielRepo = { findById: vi.fn(), update: vi.fn(), create: vi.fn() };
+  repos.materielRepo = { findById: vi.fn(), update: vi.fn(), create: vi.fn(), delete: vi.fn() };
   return { materielRepo: repos.materielRepo };
 });
 vi.mock('../../lib/export-service.js', () => {
@@ -88,6 +88,15 @@ describe('Ouvriers', () => {
     expect(repos.ouvrierRepo.update).toHaveBeenCalledWith(1, { statut: 'en_conge' });
     expect((await lire(await ouvrier.PUT(requete('PUT', { corps: { statut: 'actif' } }), ctx(2)))).statut).toBe(403);
   });
+
+  it('suppression : 409 pour un ouvrier pointé (refus de la base), 200 sinon', async () => {
+    connecte(1);
+    repos.ouvrierRepo.delete.mockRejectedValueOnce(Object.assign(new Error('fk'), { code: 'ER_ROW_IS_REFERENCED_2' }));
+    const refus = await lire(await ouvrier.DELETE(requete('DELETE'), ctx(1)));
+    expect(refus.statut).toBe(409);
+    expect(refus.corps.error).toMatchObject({ code: 'OUVRIER_POINTE', message: expect.stringContaining('inactif') });
+    expect((await lire(await ouvrier.DELETE(requete('DELETE'), ctx(1)))).statut).toBe(200);
+  });
 });
 
 describe('Matériel', () => {
@@ -105,6 +114,14 @@ describe('Matériel', () => {
     connecte(2);
     expect((await lire(await materiel.PUT(requete('PUT', { corps: { etat: 'bon' } }), ctx(1)))).statut).toBe(403);
     expect(repos.materielRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('suppression : 409 pour un matériel déjà sorti (refus de la base)', async () => {
+    connecte(1);
+    repos.materielRepo.delete.mockRejectedValueOnce(Object.assign(new Error('fk'), { code: 'ER_ROW_IS_REFERENCED_2' }));
+    const refus = await lire(await materiel.DELETE(requete('DELETE'), ctx(1)));
+    expect(refus.statut).toBe(409);
+    expect(refus.corps.error).toMatchObject({ code: 'MATERIEL_SORTI', message: expect.stringContaining('hors service') });
   });
 });
 

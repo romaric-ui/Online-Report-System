@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { Search, UserPlus, Users, Shield, Ban, Eye, CheckCircle, Trash2, Mail } from 'lucide-react';
+import { Search, UserPlus, Users, Shield, Ban, Eye, CheckCircle, Mail } from 'lucide-react';
 import Modal from '../../components/Modal';
 import { Alerte, Chargement, EnTetePage, EtatVide, Etiquette, GrilleKpi, Kpi, Panneau, Pastille, useFenetreSaisie } from '../../components/app/AppKit';
 import { Avatar, Confirmation, fmtDate, fmtDateHeure, Info, Pagination } from '../../components/admin/AdminKit';
@@ -13,16 +13,16 @@ const PAR_PAGE = 10;
 const ACTIONS = {
   block:   { titre: 'Bloquer le compte',   libelle: 'Bloquer',   texte: 'La personne sera déconnectée et ne pourra plus se connecter.', succes: 'Compte bloqué.' },
   unblock: { titre: 'Débloquer le compte', libelle: 'Débloquer', texte: 'La personne pourra de nouveau se connecter.', succes: 'Compte débloqué.' },
-  delete:  { titre: 'Supprimer le compte', libelle: 'Supprimer', texte: 'Le compte et tous ses rapports seront supprimés. Cette action est définitive.', succes: 'Compte supprimé.', danger: true },
 };
+// Pas de suppression : un compte se bloque, il n'est jamais supprimé (traçabilité)
 
 const estGoogle = (u) => u.provider === 'google';
 const nomComplet = (u) => `${u.prenom || ''} ${u.nom || ''}`.trim() || 'Sans nom';
 
-function BoutonIcone({ label, onClick, children, danger = false }) {
+function BoutonIcone({ label, onClick, children }) {
   return (
     <button type="button" onClick={onClick} aria-label={label} title={label}
-      className={`w-9 h-9 rounded-md border border-app-border flex items-center justify-center text-app-muted transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent ${danger ? 'hover:text-app-danger hover:border-app-danger' : 'hover:text-app-text hover:border-app-border-strong'}`}>
+      className="w-9 h-9 rounded-md border border-app-border flex items-center justify-center text-app-muted transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent hover:text-app-text hover:border-app-border-strong">
       {children}
     </button>
   );
@@ -105,9 +105,9 @@ export default function AdminUsersPage() {
     setActionErreur('');
     try {
       const id = action.user.id_utilisateur;
-      const res = await fetch(`/api/admin/users/${id}`, action.type === 'delete'
-        ? { method: 'DELETE' }
-        : { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: action.type }) });
+      const res = await fetch(`/api/admin/users/${id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: action.type }),
+      });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'L’action n’a pas pu être effectuée.');
       setSucces(`${ACTIONS[action.type].succes} (${nomComplet(action.user)})`);
@@ -130,7 +130,7 @@ export default function AdminUsersPage() {
   const actionsLigne = (u) => {
     if (u.id_utilisateur === monId) return <Etiquette>Vous</Etiquette>;
     const voir = <BoutonIcone label={`Voir ${nomComplet(u)}`} onClick={() => setFiche(u)}><Eye className="w-4 h-4" /></BoutonIcone>;
-    // Un autre administrateur ne se bloque ni ne se supprime depuis le back-office (refusé par l'API)
+    // Un autre administrateur ne se bloque pas depuis le back-office (refusé par l'API)
     if (u.role === 'admin') return <div className="flex items-center gap-1.5">{voir}</div>;
     return (
       <div className="flex items-center gap-1.5">
@@ -140,7 +140,6 @@ export default function AdminUsersPage() {
         ) : (
           <BoutonIcone label={`Bloquer ${nomComplet(u)}`} onClick={() => demander('block', u)}><Ban className="w-4 h-4" /></BoutonIcone>
         )}
-        <BoutonIcone danger label={`Supprimer ${nomComplet(u)}`} onClick={() => demander('delete', u)}><Trash2 className="w-4 h-4" /></BoutonIcone>
       </div>
     );
   };
@@ -309,10 +308,7 @@ export default function AdminUsersPage() {
             {fiche.id_utilisateur === monId || fiche.role === 'admin' ? (
               <div className="flex justify-end pt-2"><button type="button" onClick={() => setFiche(null)} className="btn btn-soft">Fermer</button></div>
             ) : (
-            <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-3 pt-2">
-              <button type="button" onClick={() => demander('delete', fiche)} className="btn btn-danger sm:mr-auto">
-                <Trash2 className="w-4 h-4" aria-hidden="true" /> Supprimer
-              </button>
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3 pt-2">
               <button type="button" onClick={() => setFiche(null)} className="btn btn-soft">Fermer</button>
               {fiche.status === 'blocked' ? (
                 <button type="button" onClick={() => demander('unblock', fiche)} className="btn btn-primary"><CheckCircle className="w-4 h-4" aria-hidden="true" /> Débloquer</button>
@@ -332,7 +328,6 @@ export default function AdminUsersPage() {
           onClose={() => setAction(null)}
           titre={ACTIONS[action.type].titre}
           libelle={ACTIONS[action.type].libelle}
-          danger={!!ACTIONS[action.type].danger}
           enCours={actionEnCours}
           erreur={actionErreur}
           onConfirmer={confirmer}

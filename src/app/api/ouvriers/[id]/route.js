@@ -1,11 +1,11 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '../../auth/[...nextauth]/options';
 import { ouvrierRepo } from '../../../../../lib/repositories/ouvrier.repository.js';
-import { apiHandler, successResponse } from '../../../../../lib/api-response.js';
+import { apiHandler, successResponse, estEnUsage } from '../../../../../lib/api-response.js';
 import { requireTenant, requireRole } from '../../../../../lib/tenant.js';
 import { DROITS, masquerTauxHoraire } from '../../../../../lib/droits.js';
 import { valeurEnum } from '../../../../../lib/enums.js';
-import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../lib/errors/index.js';
+import { AuthenticationError, AuthorizationError, ConflictError, ValidationError } from '../../../../../lib/errors/index.js';
 
 async function parseOuvrierId(params) {
   const resolvedParams = await params;
@@ -74,7 +74,15 @@ async function handleDELETE(request, { params }) {
   const ouvrierId = await parseOuvrierId(params);
   await verifyOuvrierEntreprise(ouvrierId, entrepriseId);
 
-  await ouvrierRepo.delete(ouvrierId);
+  // Un ouvrier pointé garde son historique (clé étrangère de Pointage) : il se passe en inactif
+  try {
+    await ouvrierRepo.delete(ouvrierId);
+  } catch (error) {
+    if (estEnUsage(error)) {
+      throw new ConflictError('Cet ouvrier a des pointages : passez-le en inactif pour le retirer des listes', 'OUVRIER_POINTE');
+    }
+    throw error;
+  }
   return successResponse({ message: 'Ouvrier supprimé avec succès' });
 }
 

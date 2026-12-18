@@ -45,20 +45,6 @@ async function handlePUT(request, { params }) {
   return successResponse({ message: 'Utilisateur débloqué avec succès' });
 }
 
-async function handleDELETE(request, { params }) {
-  const session = await requireAdmin();
-  const id = await parseId(params);
-
-  await compteModifiable(session, id, { action: 'supprimer' });
-  // Rapports supprimés avec le compte, ou rien ne l'est
-  await userRepo.transaction(async (conn) => {
-    await conn.query('DELETE FROM Rapport WHERE id_utilisateur = ?', [id]);
-    await conn.query('DELETE FROM Utilisateur WHERE id_utilisateur = ?', [id]);
-  });
-  await journaliser('compte_supprime', { session, request, cibleId: id });
-
-  return successResponse({ message: 'Utilisateur supprimé avec succès' });
-}
-
+// Pas de suppression de compte (choix de l'utilisateur : traçabilité, risques juridiques) :
+// on bloque. La base le garantit aussi (clés étrangères vers Utilisateur en RESTRICT).
 export const PUT = apiHandler(handlePUT);
-export const DELETE = apiHandler(handleDELETE);
