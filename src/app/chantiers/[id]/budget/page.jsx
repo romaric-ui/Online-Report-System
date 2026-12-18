@@ -4,6 +4,8 @@ import { use, useCallback, useEffect, useState } from 'react';
 import { Wallet, Plus, Check, X, Receipt } from 'lucide-react';
 import Modal from '../../../components/Modal';
 import { Alerte, Champ, Chargement, EnTetePage, EtatVide, GrilleKpi, Kpi, dateSaisie, useDroits } from '../../../components/app/AppKit';
+import { useChantier } from '../../../components/chantier/ChantierContext';
+import { estClos } from '../../../../../lib/chantier-statut';
 
 const CATEGORIE_LABELS = {
   materiaux: 'Matériaux',
@@ -34,6 +36,9 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
   // Tout membre qui voit la page saisit des dépenses ; budget et validation : admin d'entreprise
   const gererBudget = useDroits()('gererBudget');
+  // Chantier terminé ou annulé : plus de nouvelle dépense (409 CHANTIER_CLOS) ; celles en attente se valident encore
+  const { chantier } = useChantier();
+  const clos = estClos(chantier?.statut);
 
   const [synthese, setSynthese] = useState(null);
   const [depenses, setDepenses] = useState([]);
@@ -165,13 +170,20 @@ export default function ChantierBudgetPage({ params: paramsPromise }) {
         description="Le budget du chantier et chaque dépense, validée ou en attente."
         actions={<>
           {synthese && gererBudget && <button type="button" onClick={ouvrirBudget} className="btn btn-soft">Modifier le budget</button>}
-          <button type="button" onClick={() => { setDepenseForm(DEPENSE_VIDE()); setDepenseError(''); setShowDepense(true); }} className="btn btn-primary">
-            <Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle dépense
-          </button>
+          {!clos && (
+            <button type="button" onClick={() => { setDepenseForm(DEPENSE_VIDE()); setDepenseError(''); setShowDepense(true); }} className="btn btn-primary">
+              <Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle dépense
+            </button>
+          )}
         </>}
       />
 
       {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
+      {clos && (
+        <div className="mb-5">
+          <Alerte ton="info">Ce chantier est {chantier.statut === 'termine' ? 'terminé' : 'annulé'} : plus aucune dépense ne peut être ajoutée. Les dépenses en attente peuvent encore être validées ou rejetées.</Alerte>
+        </div>
+      )}
 
       {error && !synthese ? null : !synthese ? (
         <div className="mb-6">

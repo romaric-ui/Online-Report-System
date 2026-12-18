@@ -11,6 +11,7 @@ import { AuthenticationError, AuthorizationError, ConflictError, ValidationError
 import { jourLocal, estJourValide } from '../../../../../../lib/dates.js';
 import { couvre, extensionPourJour } from '../../../../../../lib/affectations.js';
 import { chevauchent, libellePlage, champsModifies } from '../../../../../../lib/pointage.js';
+import { exigerChantierOuvert } from '../../../../../../lib/chantier-statut.js';
 
 const HEURE_VALIDE = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 // Jour hors des périodes d'affectation : étendre l'affectation à ce jour, ou pointer ce jour seulement
@@ -65,7 +66,8 @@ async function handlePOST(request, { params }) {
   const entrepriseId = requireTenant(session);
   requireRole(session, DROITS.pointer);
   const chantierId = await parseChantierId(params, session);
-  await verifyChantierAcces(chantierId, session);
+  const chantier = await verifyChantierAcces(chantierId, session);
+  exigerChantierOuvert(chantier, 'aucun pointage possible');
 
   const body = await request.json();
   const {

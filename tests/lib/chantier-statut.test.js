@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  actionsPossibles, appliquerAction, differences, dureePause, estClos, jourEnPause, lireModification, lirePause,
+  actionsPossibles, appliquerAction, differences, dureePause, estClos, exigerChantierOuvert, jourEnPause, lireModification,
+  lirePause,
 } from '../../lib/chantier-statut.js';
 import { aLeDroit } from '../../lib/droits.js';
 import { ConflictError, ValidationError } from '../../lib/errors/index.js';
@@ -98,5 +99,12 @@ describe('actionsPossibles', () => {
 
   it('terminé et annulé sont clos', () => {
     expect(['planifie', 'en_cours', 'en_pause', 'termine', 'annule'].filter(estClos)).toEqual(['termine', 'annule']);
+  });
+
+  it('pointage et dépense : refusés (409) sur un chantier clos seulement', () => {
+    for (const statut of ['planifie', 'en_cours', 'en_pause']) expect(() => exigerChantierOuvert({ statut }, 'x')).not.toThrow();
+    expect(() => exigerChantierOuvert({ statut: 'termine' }, 'aucun pointage possible'))
+      .toThrow('Ce chantier est terminé : aucun pointage possible. L’administrateur peut le rouvrir.');
+    expect(() => exigerChantierOuvert({ statut: 'annule' }, 'x')).toThrow(ConflictError);
   });
 });

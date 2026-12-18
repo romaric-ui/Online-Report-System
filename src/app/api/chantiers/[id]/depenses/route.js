@@ -5,6 +5,7 @@ import { apiHandler, successResponse, createdResponse } from '../../../../../../
 import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../../lib/tenant.js';
 import { valeurEnum } from '../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../lib/droits.js';
+import { exigerChantierOuvert } from '../../../../../../lib/chantier-statut.js';
 import { AuthenticationError, NotFoundError, ValidationError } from '../../../../../../lib/errors/index.js';
 
 function parsePositiveInt(value, fallback) {
@@ -38,7 +39,9 @@ async function handlePOST(request, { params }) {
   requireTenant(session);
   requireRole(session, DROITS.suivreBudget);
   const chantierId = await parseChantierId(params, session);
-  await verifyChantierAcces(chantierId, session);
+  const chantier = await verifyChantierAcces(chantierId, session);
+  // Plus de nouvelle dépense une fois le chantier terminé ou annulé ; celles en attente restent à valider (PUT)
+  exigerChantierOuvert(chantier, 'aucune nouvelle dépense possible');
 
   const body = await request.json();
   const { libelle, montant, date_depense, categorie, fournisseur, notes } = body;

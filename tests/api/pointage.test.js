@@ -129,6 +129,16 @@ describe('POST /api/chantiers/[id]/pointage', () => {
     expect((await lire(await pointer({ ...PRESENCE, date_pointage: '2026-10-25' }))).statut).toBe(201);
   });
 
+  it('chantier terminé ou annulé : 409 CHANTIER_CLOS, rien n’est enregistré', async () => {
+    for (const statut of ['termine', 'annule']) {
+      repos.chantierRepo.findById.mockResolvedValueOnce({ id_chantier: 5, id_entreprise: 1, numero: 5, statut });
+      const { statut: code, corps } = await lire(await pointer(PRESENCE));
+      expect(code, statut).toBe(409);
+      expect(corps.error.code).toBe('CHANTIER_CLOS');
+    }
+    expect(repos.pointageRepo.enregistrer).not.toHaveBeenCalled();
+  });
+
   it('400 pour une présence à venir', async () => {
     expect((await lire(await pointer({ ...PRESENCE, date_pointage: '2026-11-01' }))).statut).toBe(400);
   });

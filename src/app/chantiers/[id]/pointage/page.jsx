@@ -8,6 +8,8 @@ import { Alerte, Chargement, dateSaisie, EnTetePage, EtatVide, useDroits } from 
 import { couvre, extensionPourJour, libellePeriode } from '../../../../../lib/affectations';
 import { STATUTS_POINTAGE_AVEC_HEURES } from '../../../../../lib/enums';
 import { chevauchent, libellePlage } from '../../../../../lib/pointage';
+import { estClos } from '../../../../../lib/chantier-statut';
+import { useChantier } from '../../../components/chantier/ChantierContext';
 
 const STATUTS = {
   present: { label: 'Présent', point: 'bg-app-success' },
@@ -68,6 +70,9 @@ function parOuvrier(affectations) {
 export default function ChantierPointagePage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
   const pointer = useDroits()('pointer');
+  // Chantier terminé ou annulé : plus de pointage (l'API répond 409 CHANTIER_CLOS) ; l'historique reste lisible
+  const { chantier } = useChantier();
+  const clos = estClos(chantier?.statut);
 
   const [date, setDate] = useState(todayISO());
   const [affectations, setAffectations] = useState([]);
@@ -253,6 +258,11 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
       </div>
 
       {error && <div className="mb-5"><Alerte>{error}</Alerte></div>}
+      {clos && pointer && (
+        <div className="mb-5">
+          <Alerte ton="info">Ce chantier est {chantier.statut === 'termine' ? 'terminé' : 'annulé'} : les pointages restent consultables, mais plus aucun ne peut être saisi. L’administrateur peut le rouvrir.</Alerte>
+        </div>
+      )}
 
       {loading ? (
         <Chargement texte="Chargement de l'équipe…" />
@@ -322,32 +332,32 @@ export default function ChantierPointagePage({ params: paramsPromise }) {
 
                   <div>
                     <label htmlFor={`${pfx}-a`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Arrivée</label>
-                    <input id={`${pfx}-a`} type="time" value={row.heure_arrivee} onChange={handleRowChange(oid, 'heure_arrivee')} disabled={sansHeures}
+                    <input id={`${pfx}-a`} type="time" value={row.heure_arrivee} onChange={handleRowChange(oid, 'heure_arrivee')} disabled={clos || sansHeures}
                       title={sansHeures ? 'Pas d’heures pour un absent ou un congé' : undefined} className="input-neu h-11 py-2 disabled:opacity-40 disabled:cursor-not-allowed" />
                   </div>
                   <div>
                     <label htmlFor={`${pfx}-d`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Départ</label>
-                    <input id={`${pfx}-d`} type="time" value={row.heure_depart} onChange={handleRowChange(oid, 'heure_depart')} disabled={sansHeures}
+                    <input id={`${pfx}-d`} type="time" value={row.heure_depart} onChange={handleRowChange(oid, 'heure_depart')} disabled={clos || sansHeures}
                       title={sansHeures ? 'Pas d’heures pour un absent ou un congé' : undefined} className="input-neu h-11 py-2 disabled:opacity-40 disabled:cursor-not-allowed" />
                   </div>
                   <div>
                     <label htmlFor={`${pfx}-s`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Statut</label>
                     <div className="relative">
                       <span aria-hidden="true" className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full ${STATUTS[row.statut]?.point || 'bg-app-faint'}`} />
-                      <select id={`${pfx}-s`} value={row.statut} onChange={handleRowChange(oid, 'statut')} className="select-neu h-11 py-2 pl-8">
+                      <select id={`${pfx}-s`} value={row.statut} onChange={handleRowChange(oid, 'statut')} disabled={clos} className="select-neu h-11 py-2 pl-8 disabled:opacity-60 disabled:cursor-not-allowed">
                         {Object.entries(STATUTS).map(([key, s]) => <option key={key} value={key}>{s.label}</option>)}
                       </select>
                     </div>
                   </div>
                   <div>
                     <label htmlFor={`${pfx}-n`} className="lg:sr-only block text-[13px] text-app-muted mb-1">Note</label>
-                    <input id={`${pfx}-n`} type="text" value={row.note} onChange={handleRowChange(oid, 'note')} placeholder="Observation" className="input-neu h-11 py-2" />
+                    <input id={`${pfx}-n`} type="text" value={row.note} onChange={handleRowChange(oid, 'note')} placeholder="Observation" disabled={clos} className="input-neu h-11 py-2 disabled:opacity-60 disabled:cursor-not-allowed" />
                   </div>
                   <div className="col-span-2 lg:col-span-1">
                     <button
                       type="button"
                       onClick={() => handleSave(oid)}
-                      disabled={isSaving || pointe || Boolean(conflit)}
+                      disabled={clos || isSaving || pointe || Boolean(conflit)}
                       className={`btn w-full h-11 ${pointe ? 'btn-soft text-app-success disabled:opacity-100' : 'btn-primary'}`}
                       aria-label={pointe
                         ? `Pointage de ${ouvrier.prenom} ${ouvrier.nom} enregistré`
