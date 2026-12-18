@@ -3,7 +3,9 @@ import { authOptions } from '../../auth/[...nextauth]/options';
 import { chantierRepo } from '../../../../../lib/repositories/chantier.repository.js';
 import { successResponse, errorResponse, estEnUsage } from '../../../../../lib/api-response.js';
 import { requireTenant, requireRole, verifyChantierAcces, parseChantierId } from '../../../../../lib/tenant.js';
-import { valeurEnum } from '../../../../../lib/enums.js';
+import { chantierSuiviRepo } from '../../../../../lib/repositories/chantier-suivi.repository.js';
+import { estClos, lireModification, differences } from '../../../../../lib/chantier-statut.js';
+import { jourLocal } from '../../../../../lib/dates.js';
 import { DROITS } from '../../../../../lib/droits.js';
 import { AuthenticationError, ConflictError, ValidationError } from '../../../../../lib/errors/index.js';
 
@@ -24,11 +26,18 @@ async function handleGET(request, { params }) {
   requireTenant(session);
   const chantierId = await parseChantierId(params);
   await verifyChantierAcces(chantierId, session);
-  const chantierWithStats = await chantierRepo.findWithStats(chantierId);
+  const [chantierWithStats, pause, nbModifications] = await Promise.all([
+    chantierRepo.findWithStats(chantierId),
+    chantierSuiviRepo.pauseEnCours(chantierId),
+    chantierSuiviRepo.nbModifications(chantierId),
+  ]);
 
-  return successResponse(chantierWithStats);
+  return successResponse({ ...chantierWithStats, pause, nb_modifications: nbModifications });
 }
 
+// Modification par la fenêtre « Modifier le chantier » : champs de CHAMPS_MODIFIABLES seulement
+// (ni avancement, ni budget, ni statut : voir lib/chantier-statut.js), chaque changement gardé dans
+// ChantierHistorique avec son auteur.
 async function handlePUT(request, { params }) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) {
@@ -38,30 +47,40 @@ async function handlePUT(request, { params }) {
   requireTenant(session);
   requireRole(session, DROITS.gererChantier);
   const chantierId = await parseChantierId(params);
-  await verifyChantierAcces(chantierId, session);
+  const chantier = await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
-  const sanitizedData = {};
-  const updatableFields = [
-    'nom', 'reference', 'client_nom', 'client_telephone', 'client_email',
-    'adresse', 'ville', 'pays', 'latitude', 'longitude', 'date_debut',
-    'date_fin_prevue', 'date_fin_reelle', 'statut', 'progression',
-    'budget_prevu', 'image_url', 'description'
-  ];
-
-  updatableFields.forEach((key) => {
-    if (body[key] !== undefined) {
-      sanitizedData[key] = body[key] === '' ? null : body[key];
-    }
-  });
-
-  if (Object.keys(sanitizedData).length === 0) {
-    throw new ValidationError('Aucune donnée valide à mettre à jour');
+  const refuses = ['statut', 'progression', 'budget_prevu', 'date_fin_reelle'].filter((c) => body[c] !== undefined);
+  if (refuses.length) {
+    throw new ValidationError(`Non modifiable ici : ${refuses.join(', ')} (statut par ses actions, budget dans l’onglet Budget, avancement calculé par les tâches)`);
   }
-  if ('statut' in sanitizedData) valeurEnum('statut_chantier', sanitizedData.statut, { requis: true, champ: 'statut' });
+  if (estClos(chantier.statut)) {
+    throw new ConflictError('Ce chantier est terminé ou annulé : l’administrateur doit le rouvrir pour le modifier', 'CHANTIER_CLOS');
+  }
 
-  await chantierRepo.update(chantierId, sanitizedData);
-  return successResponse({ message: 'Chantier modifié avec succès' });
+  const donnees = lireModification(body);
+  if (!Object.keys(donnees).length) throw new ValidationError('Aucune donnée valide à mettre à jour');
+
+  const debut = 'date_debut' in donnees ? donnees.date_debut : (chantier.date_debut ? jourLocal(chantier.date_debut) : null);
+  const finPrevue = 'date_fin_prevue' in donnees ? donnees.date_fin_prevue : (chantier.date_fin_prevue ? jourLocal(chantier.date_fin_prevue) : null);
+  if (debut && finPrevue && finPrevue < debut) {
+    throw new ValidationError('La date de fin doit être supérieure ou égale à la date de début');
+  }
+
+  const changements = differences(chantier, donnees);
+  if (!changements.length) return successResponse({ message: 'Aucune modification', modifications: 0 });
+
+  // La date de début ne peut pas passer après la première activité enregistrée
+  if (changements.some((c) => c.champ === 'date_debut') && donnees.date_debut) {
+    const premiere = await chantierSuiviRepo.premiereActivite(chantierId);
+    if (premiere && donnees.date_debut > premiere) {
+      throw new ValidationError(`Le chantier a déjà de l’activité le ${premiere.split('-').reverse().join('/')} : la date de début ne peut pas être après ce jour`);
+    }
+  }
+
+  const maj = Object.fromEntries(changements.map((c) => [c.champ, donnees[c.champ]]));
+  await chantierSuiviRepo.enregistrerModification(chantierId, maj, changements, parseInt(session.user.id, 10));
+  return successResponse({ message: 'Chantier modifié avec succès', modifications: changements.length });
 }
 
 async function handleDELETE(request, { params }) {

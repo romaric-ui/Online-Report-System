@@ -5,6 +5,7 @@ import { DROITS, aLeDroit, libelleRole } from '../../lib/droits.js';
 const ATTENDU = {
   gererEntreprise: [1],
   supprimerChantier: [1],
+  annulerChantier: [1],
   gererChantier: [1, 2],
   tenirJournal: [1, 2, 3],
   ajouterPhoto: [1, 2, 3],

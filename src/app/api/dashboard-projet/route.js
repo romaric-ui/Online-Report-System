@@ -185,13 +185,13 @@ async function handleGET() {
     alertesDepenses,
     alertesHSE,
   ] = await Promise.all([
-    // Chantiers en retard
+    // Chantiers en retard (une pause suspend l'alerte)
     chantierRepo.raw(
       `SELECT id_chantier, nom, date_fin_prevue,
          DATEDIFF(CURDATE(), date_fin_prevue) AS jours_retard
        FROM Chantier
        WHERE id_entreprise = ?${visibles} AND date_fin_prevue < CURDATE()
-         AND statut NOT IN ('termine','annule')
+         AND statut NOT IN ('termine','annule','en_pause')
        ORDER BY jours_retard DESC LIMIT 5`,
       [eid]
     ),
@@ -209,14 +209,14 @@ async function handleGET() {
        ORDER BY pct DESC LIMIT 5`,
       [eid]
     ),
-    // Tâches en retard (max 5)
+    // Tâches en retard (max 5), hors chantiers en pause ou clos
     chantierRepo.raw(
       `SELECT t.id_tache, t.nom AS tache_nom, c.id_chantier, c.nom AS chantier_nom,
          DATEDIFF(CURDATE(), t.date_fin_prevue) AS jours_retard
        FROM Tache t
        JOIN Chantier c ON t.id_chantier = c.id_chantier
        WHERE c.id_entreprise = ?${visiblesC} AND t.date_fin_prevue < CURDATE()
-         AND t.statut != 'termine'
+         AND t.statut != 'termine' AND c.statut NOT IN ('termine','annule','en_pause')
        ORDER BY jours_retard DESC LIMIT 5`,
       [eid]
     ),

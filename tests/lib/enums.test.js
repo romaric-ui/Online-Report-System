@@ -56,12 +56,14 @@ describe('ENUMS suit les migrations', () => {
     ['resultat_verification', '013_hse_stock.sql', 'resultat', 0],
     ['type_mouvement', '013_hse_stock.sql', 'type_mouvement', 0],
     ['statut_rapport', '022_rapport_chantier.sql', 'statut', 0],
+    ['action_chantier', '027_chantier_historique_pause.sql', 'action', 0],
+    ['motif_pause', '027_chantier_historique_pause.sql', 'motif', 0],
   ])('%s = %s (%s)', (liste, fichier, colonne, rang) => {
     expect(ENUMS[liste]).toEqual(enumDe(fichier, colonne, rang));
   });
 
   it('toutes les listes sont couvertes par ce test', () => {
-    expect(Object.keys(ENUMS)).toHaveLength(21);
+    expect(Object.keys(ENUMS)).toHaveLength(23);
   });
 
 });

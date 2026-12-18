@@ -44,6 +44,8 @@ function fmtMontant(n, devise = 'XOF') {
   if (n === null || n === undefined) return '—';
   return `${Math.round(parseFloat(n) || 0).toLocaleString('fr-FR').replace(/[  ]/g, ' ')} ${devise}`;
 }
+const joursArret = (n) => `${n} jour${n > 1 ? 's' : ''} d’arrêt`;
+
 function fmtDate(d) {
   if (!d) return '—';
   const x = typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? new Date(`${d}T12:00:00`) : new Date(d);
@@ -115,6 +117,9 @@ async function genererPDF(data, branding, etat) {
   infoLine('Statut', STATUT_LABELS[data.chantier.statut] || data.chantier.statut);
   infoLine('Progression', `${Math.round(parseFloat(data.chantier.progression) || 0)}%`);
   infoLine('Période rapport', `${fmtDate(dateDebut)} → ${fmtDate(dateFin)}`);
+  if (data.pauses?.jours_arret > 0) {
+    infoLine('Arrêts', `${joursArret(data.pauses.jours_arret)} (${data.pauses.liste.map((p) => p.libelle).join(', ')})`);
+  }
   infoLine('Date génération', dateGeneration);
   if (etat) {
     infoLine('Rédigé par', nom(etat.auteur_prenom, etat.auteur_nom));
@@ -275,6 +280,18 @@ function ContenuRapport({ data, nomEntreprise }) {
           ))}
         </dl>
         <Progression valeur={progression} label="Progression globale" />
+        {data.pauses?.liste.length > 0 && (
+          <div className="mt-5">
+            <p className="text-[15px] font-semibold text-app-text">Arrêts sur la période : {joursArret(data.pauses.jours_arret)}</p>
+            <ul className="mt-2 space-y-1 text-[15px] text-app-muted">
+              {data.pauses.liste.map((p) => (
+                <li key={p.debut}>
+                  Du {fmtDate(p.debut)} {p.fin ? `au ${fmtDate(p.fin)} (reprise)` : '(toujours en pause)'} : {p.libelle}{p.detail ? `, ${p.detail}` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Panneau>
 
       {avec('taches') && data.taches && (

@@ -21,6 +21,17 @@ vi.mock('../../lib/repositories/base.repository.js', () => ({
     }
   },
 }));
+vi.mock('../../lib/repositories/chantier-suivi.repository.js', () => {
+  repos.suivi = {
+    pauseEnCours: vi.fn(), nbModifications: vi.fn(), premiereActivite: vi.fn(), enregistrerModification: vi.fn(),
+    changerStatut: vi.fn(), aPrevenir: vi.fn(), historique: vi.fn(), pauses: vi.fn(),
+  };
+  return { chantierSuiviRepo: repos.suivi };
+});
+const journalSecurite = vi.hoisted(() => ({ journaliser: vi.fn() }));
+vi.mock('../../lib/journal-securite.js', () => journalSecurite);
+const notifications = vi.hoisted(() => ({ createNotification: vi.fn() }));
+vi.mock('../../lib/notifications.js', () => notifications);
 vi.mock('../../lib/repositories/journal.repository.js', () => {
   repos.journalRepo = { findByChantier: vi.fn(), create: vi.fn(), findOneBy: vi.fn(), update: vi.fn() };
   return { journalRepo: repos.journalRepo };
@@ -40,6 +51,8 @@ vi.mock('../../lib/import-taches-service.js', () => ({
 }));
 
 const chantier = await import('../../src/app/api/chantiers/[id]/route.js');
+const statut = await import('../../src/app/api/chantiers/[id]/statut/route.js');
+const historique = await import('../../src/app/api/chantiers/[id]/historique/route.js');
 const lots = await import('../../src/app/api/chantiers/[id]/lots/route.js');
 const journal = await import('../../src/app/api/chantiers/[id]/journal/route.js');
 const entreeJournal = await import('../../src/app/api/chantiers/[id]/journal/[journalId]/route.js');
@@ -56,6 +69,14 @@ beforeEach(() => {
   reinitialiser(repos.chantierRepo);
   repos.chantierRepo.update.mockReset();
   repos.chantierRepo.delete.mockReset();
+  repos.suivi.premiereActivite.mockReset().mockResolvedValue(null);
+  repos.suivi.enregistrerModification.mockReset();
+  repos.suivi.changerStatut.mockReset().mockImplementation(async (_id, action) => ({ statut: action === 'pause' ? 'en_pause' : 'en_cours', changements: [] }));
+  repos.suivi.aPrevenir.mockReset().mockResolvedValue([20, 21]);
+  repos.suivi.historique.mockReset().mockResolvedValue([]);
+  repos.suivi.pauses.mockReset().mockResolvedValue([]);
+  journalSecurite.journaliser.mockReset();
+  notifications.createNotification.mockReset();
   repos.journalRepo.create.mockReset().mockResolvedValue({ id_journal: 1 });
   repos.journalRepo.update.mockReset();
   // Entrées existantes : 3 sur le chantier 5 le 2026-12-08, 4 sur le chantier 6
@@ -118,17 +139,104 @@ describe('Chantier (/api/chantiers/[id])', () => {
     expect((await lire(await modifier({ nom: 'Villa R+3' }))).statut).toBe(200);
   });
 
-  it('modification : 400 pour un statut hors ENUM ou vide', async () => {
+  it('modification : statut, avancement, budget et fin réelle refusés (400), rien n’est écrit', async () => {
     connecte(1);
-    expect((await lire(await modifier({ statut: 'archive' }))).statut).toBe(400);
-    expect((await lire(await modifier({ statut: '' }))).statut).toBe(400);
+    for (const corps of [{ statut: 'termine' }, { statut: '' }, { progression: 100 }, { budget_prevu: 1 }, { date_fin_reelle: '2026-12-01' }]) {
+      expect((await lire(await modifier({ nom: 'Villa', ...corps }))).statut, JSON.stringify(corps)).toBe(400);
+    }
+    expect(repos.suivi.enregistrerModification).not.toHaveBeenCalled();
     expect(repos.chantierRepo.update).not.toHaveBeenCalled();
   });
 
-  it('modification : les champs hors liste sont ignorés', async () => {
+  it('modification : champs hors liste ignorés, changement gardé dans l’historique avec son auteur', async () => {
     connecte(1);
-    await modifier({ nom: 'Villa', id_entreprise: 2 });
-    expect(repos.chantierRepo.update).toHaveBeenCalledWith(5, { nom: 'Villa' });
+    expect((await lire(await modifier({ nom: 'Villa R+3', id_entreprise: 2 }))).statut).toBe(200);
+    expect(repos.suivi.enregistrerModification).toHaveBeenCalledWith(
+      5, { nom: 'Villa R+3' }, [{ champ: 'nom', avant: 'Villa R+2', apres: 'Villa R+3' }], 10,
+    );
+  });
+
+  it('modification : rien de changé, rien d’écrit', async () => {
+    connecte(1);
+    expect((await lire(await modifier({ nom: 'Villa R+2' }))).corps.data.modifications).toBe(0);
+    expect(repos.suivi.enregistrerModification).not.toHaveBeenCalled();
+  });
+
+  it('modification : 409 pour un chantier terminé ou annulé', async () => {
+    connecte(1);
+    repos.chantierRepo.findById.mockResolvedValueOnce({ id_chantier: 5, id_entreprise: 1, nom: 'Villa R+2', statut: 'termine' });
+    const res = await lire(await modifier({ nom: 'Villa R+3' }));
+    expect(res.statut).toBe(409);
+    expect(res.corps.error.code).toBe('CHANTIER_CLOS');
+  });
+
+  it('modification : début après la première activité refusé, fin avant début refusée', async () => {
+    connecte(1);
+    repos.suivi.premiereActivite.mockResolvedValue('2026-03-12');
+    const res = await lire(await modifier({ date_debut: '2026-04-01' }));
+    expect(res.statut).toBe(400);
+    expect(res.corps.error.message).toContain('12/03/2026');
+    expect((await lire(await modifier({ date_debut: '2026-03-01', date_fin_prevue: '2026-02-01' }))).statut).toBe(400);
+    expect((await lire(await modifier({ date_debut: '2026-03-01' }))).statut).toBe(200);
+  });
+});
+
+describe('Statut du chantier (/api/chantiers/[id]/statut)', () => {
+  const action = (corps, id) => statut.POST(requete('POST', { corps }), ctx(id));
+
+  it('401 sans session, 403 pour le conducteur, 403 sur le chantier d’une autre entreprise', async () => {
+    auth.getServerSession.mockResolvedValue(null);
+    expect((await lire(await action({ action: 'demarrer' }))).statut).toBe(401);
+    connecte(3);
+    expect((await lire(await action({ action: 'demarrer' }))).statut).toBe(403);
+    connecte(1);
+    expect((await lire(await action({ action: 'demarrer' }, '6'))).statut).toBe(403);
+    expect(repos.suivi.changerStatut).not.toHaveBeenCalled();
+  });
+
+  it('le chef met en pause ; annuler et rouvrir sont réservés à l’admin', async () => {
+    connecte(2);
+    expect((await lire(await action({ action: 'annuler' }))).statut).toBe(403);
+    expect((await lire(await action({ action: 'rouvrir' }))).statut).toBe(403);
+    expect((await lire(await action({ action: 'pause', motif: 'intemperies' }))).statut).toBe(200);
+    connecte(1);
+    expect((await lire(await action({ action: 'annuler' }))).statut).toBe(200);
+    expect(journalSecurite.journaliser).toHaveBeenCalledWith('chantier_annule', expect.anything());
+  });
+
+  it('400 pour une action inconnue ou une pause sans motif valable', async () => {
+    connecte(1);
+    expect((await lire(await action({ action: 'archiver' }))).statut).toBe(400);
+    expect((await lire(await action({ action: 'pause' }))).statut).toBe(400);
+    expect((await lire(await action({ action: 'pause', motif: 'autre' }))).statut).toBe(400);
+    expect(repos.suivi.changerStatut).not.toHaveBeenCalled();
+  });
+
+  it('pause : motif transmis, équipe et admins prévenus', async () => {
+    connecte(1);
+    await action({ action: 'pause', motif: 'paiement_client', detail: ' acompte 2 ' });
+    expect(repos.suivi.changerStatut).toHaveBeenCalledWith(
+      5, 'pause', { pause: { motif: 'paiement_client', detail: 'acompte 2', reprise_prevue: null }, decalerFin: false }, 10,
+    );
+    expect(notifications.createNotification).toHaveBeenCalledTimes(2);
+    expect(notifications.createNotification).toHaveBeenCalledWith(expect.objectContaining({ userId: 20, lien: '/chantiers/5' }));
+  });
+
+  it('statut changé entre-temps : 409 relayé', async () => {
+    connecte(1);
+    const { ConflictError } = await import('../../lib/errors/index.js');
+    repos.suivi.changerStatut.mockRejectedValueOnce(new ConflictError('Le statut du chantier a changé', 'STATUT_INCOMPATIBLE'));
+    expect((await lire(await action({ action: 'terminer' }))).statut).toBe(409);
+  });
+});
+
+describe('Historique du chantier (/api/chantiers/[id]/historique)', () => {
+  it('401 sans session, 403 pour une autre entreprise, 200 pour un membre', async () => {
+    auth.getServerSession.mockResolvedValue(null);
+    expect((await lire(await historique.GET(requete('GET'), ctx()))).statut).toBe(401);
+    connecte(3);
+    expect((await lire(await historique.GET(requete('GET'), ctx('6')))).statut).toBe(403);
+    expect((await lire(await historique.GET(requete('GET'), ctx()))).statut).toBe(200);
   });
 });
 

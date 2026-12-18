@@ -2,6 +2,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '../../../auth/[...nextauth]/options';
 import { pointageRepo } from '../../../../../../lib/repositories/pointage.repository.js';
 import { ouvrierRepo } from '../../../../../../lib/repositories/ouvrier.repository.js';
+import { chantierSuiviRepo } from '../../../../../../lib/repositories/chantier-suivi.repository.js';
 import { apiHandler, successResponse, createdResponse } from '../../../../../../lib/api-response.js';
 import { requireTenant, requireRole, verifyChantierAcces, parseChantierId, estMembreChantier } from '../../../../../../lib/tenant.js';
 import { valeurEnum, STATUTS_POINTAGE_AVEC_HEURES } from '../../../../../../lib/enums.js';
@@ -88,6 +89,10 @@ async function handlePOST(request, { params }) {
     throw new ValidationError('Date de pointage invalide');
   }
   if (jour > todayDate()) throw new ValidationError('Impossible de pointer une présence à venir');
+  // Chantier en pause ce jour-là (du début inclus à la reprise exclue) : personne n'y travaille
+  if (await chantierSuiviRepo.jourEnPause(chantierId, jour)) {
+    throw new ConflictError('Le chantier était en pause ce jour-là : aucun pointage possible', 'CHANTIER_EN_PAUSE');
+  }
 
   const etat = statut || 'present';
   valeurEnum('statut_pointage', etat, { champ: 'statut' });

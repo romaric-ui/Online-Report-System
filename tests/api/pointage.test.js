@@ -25,6 +25,11 @@ vi.mock('../../lib/repositories/pointage.repository.js', () => {
   return { pointageRepo: repos.pointageRepo };
 });
 
+vi.mock('../../lib/repositories/chantier-suivi.repository.js', () => {
+  repos.suivi = { jourEnPause: vi.fn() };
+  return { chantierSuiviRepo: repos.suivi };
+});
+
 const { GET, POST } = await import('../../src/app/api/chantiers/[id]/pointage/route.js');
 const historique = await import('../../src/app/api/chantiers/[id]/pointage/historique/route.js');
 const { MEMBRES } = await import('../helpers/chantiers.js');
@@ -50,6 +55,8 @@ beforeEach(() => {
   repos.pointageRepo.archiver.mockReset();
   repos.pointageRepo.ailleursLeMemeJour.mockReset().mockResolvedValue([]);
   repos.pointageRepo.historique.mockReset().mockResolvedValue([]);
+  // Chantier 5 en pause du 20 au 25 octobre (reprise le 25)
+  repos.suivi.jourEnPause.mockReset().mockImplementation(async (c, jour) => c === 5 && jour >= '2026-10-20' && jour < '2026-10-25');
   // Pointage 70 sur le chantier 5, 71 sur le chantier 6
   repos.pointageRepo.findOneBy.mockReset().mockImplementation(async (_w, [id, c]) => (
     (id === 70 && c === 5) || (id === 71 && c === 6) ? { id_pointage: id, id_chantier: c } : null));
@@ -112,6 +119,14 @@ describe('POST /api/chantiers/[id]/pointage', () => {
 
   it('403 pour un ouvrier d’une autre entreprise', async () => {
     expect((await lire(await pointer({ ...PRESENCE, id_ouvrier: 2 }))).statut).toBe(403);
+  });
+
+  it('chantier en pause ce jour-là : 409 CHANTIER_EN_PAUSE, rien n’est enregistré ; jour de reprise accepté', async () => {
+    const { statut, corps } = await lire(await pointer({ ...PRESENCE, date_pointage: '2026-10-22' }));
+    expect(statut).toBe(409);
+    expect(corps.error.code).toBe('CHANTIER_EN_PAUSE');
+    expect(repos.pointageRepo.enregistrer).not.toHaveBeenCalled();
+    expect((await lire(await pointer({ ...PRESENCE, date_pointage: '2026-10-25' }))).statut).toBe(201);
   });
 
   it('400 pour une présence à venir', async () => {

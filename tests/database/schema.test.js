@@ -30,8 +30,8 @@ const fichiersJs = (dossier) => readdirSync(dossier).flatMap((f) => {
 
 describe('schema.sql', () => {
   it('déclare toutes les tables, en InnoDB et utf8mb4', () => {
-    expect(tables.size).toBe(46);
-    expect(schema.match(/\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;/g)).toHaveLength(46);
+    expect(tables.size).toBe(48);
+    expect(schema.match(/\) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;/g)).toHaveLength(48);
   });
 
   // MariaDB sous Linux (Hostinger) distingue la casse des noms de tables, Windows non
@@ -49,7 +49,7 @@ describe('schema.sql', () => {
   });
 
   it('chaque clé étrangère vise une table et une colonne existantes', () => {
-    expect(cles).toHaveLength(80);
+    expect(cles).toHaveLength(85);
     for (const k of cles) {
       expect(tables.get(k.table), k.nom).toContain(k.col);
       expect(tables.get(k.cible), k.nom).toContain(k.colCible);
@@ -68,7 +68,7 @@ describe('règles de suppression', () => {
   it('aucune donnée métier n’est effacée ni détachée avec un compte', () => {
     const techniques = ['JetonConnexion', 'PasswordReset', 'otp_verification', 'Notification', 'ChantierMembre'];
     const versCompte = cles.filter((k) => k.cible === 'Utilisateur' && !techniques.includes(k.table));
-    expect(versCompte).toHaveLength(27);
+    expect(versCompte).toHaveLength(30);
     expect(versCompte.filter((k) => k.regle !== 'RESTRICT').map((k) => `${k.table}.${k.col}`)).toEqual([]);
   });
 
@@ -81,7 +81,8 @@ describe('règles de suppression', () => {
   });
 
   it('le contenu de travail d’un chantier vide part avec lui', () => {
-    for (const table of ['Tache', 'Lot', 'Jalon', 'BudgetChantier', 'ChantierMembre', 'InvitationChantier', 'Conversation', 'AffectationChantier']) {
+    for (const table of ['Tache', 'Lot', 'Jalon', 'BudgetChantier', 'ChantierMembre', 'InvitationChantier', 'Conversation', 'AffectationChantier',
+      'ChantierHistorique', 'ChantierPause']) {
       expect(cles.find((k) => k.table === table && k.cible === 'Chantier')?.regle, table).toBe('CASCADE');
     }
   });
@@ -96,6 +97,15 @@ describe('migration 026 et schema.sql', () => {
   it('chaque clé ajoutée en local est identique à celle de schema.sql', () => {
     const ajoutees = lireCles(migration026);
     expect(ajoutees).toHaveLength(73);
+    const definitions = new Set(cles.map((k) => k.definition));
+    for (const k of ajoutees) expect(definitions, k.nom).toContain(k.definition);
+  });
+
+  it('migration 027 : mêmes clés que schema.sql (écrites sans accents graves)', () => {
+    const avecAccents = readFileSync('database/migrations/027_chantier_historique_pause.sql', 'utf8')
+      .replace(/CONSTRAINT (\w+) FOREIGN KEY \((\w+)\) REFERENCES (\w+) \((\w+)\)/g, 'CONSTRAINT `$1` FOREIGN KEY (`$2`) REFERENCES `$3` (`$4`)');
+    const ajoutees = lireCles(avecAccents);
+    expect(ajoutees).toHaveLength(5);
     const definitions = new Set(cles.map((k) => k.definition));
     for (const k of ajoutees) expect(definitions, k.nom).toContain(k.definition);
   });

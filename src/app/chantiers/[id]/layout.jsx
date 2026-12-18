@@ -11,6 +11,7 @@ import AppLayout from '../../components/AppLayout';
 import StatutBadge from '../../components/StatutBadge';
 import { ChantierContext } from '../../components/chantier/ChantierContext';
 import { useDroits } from '../../components/app/AppKit';
+import ActionsChantier, { BandeauPause } from '../../components/chantier/ActionsChantier';
 
 const ONGLETS = [
   { cle: '',             label: "Vue d'ensemble" },
@@ -88,6 +89,9 @@ export default function ChantierLayout({ children }) {
                     {chantier?.client_nom && <span>Client : {chantier.client_nom}</span>}
                   </p>
                 )}
+                <div className="mt-3">
+                  <ActionsChantier chantier={chantier} recharger={recharger} />
+                </div>
               </div>
 
               {chantier && (
@@ -105,6 +109,7 @@ export default function ChantierLayout({ children }) {
                 </div>
               )}
             </div>
+            <BandeauPause chantier={chantier} />
           </div>
 
           <nav aria-label="Sections du chantier" className="mt-4 px-2 md:px-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">

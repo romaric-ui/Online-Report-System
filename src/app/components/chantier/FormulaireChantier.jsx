@@ -1,7 +1,9 @@
 'use client';
-// Formulaire de création d'un chantier, affiché dans le Modal global de AppLayout (voir NouveauChantier.jsx).
-import { useEffect, useState } from 'react';
-import { Alerte, Champ } from '../app/AppKit';
+// Formulaire d'un chantier : création dans le Modal global de AppLayout (voir NouveauChantier.jsx) et,
+// avec la prop `chantier`, modification depuis l'en-tête du chantier (ActionsChantier.jsx). En
+// modification : ni budget (onglet Budget) ni statut (actions dédiées), voir lib/chantier-statut.js.
+import { useEffect, useMemo, useState } from 'react';
+import { Alerte, Champ, dateSaisie } from '../app/AppKit';
 import { PAYS_LIST } from '../../../../lib/countries';
 
 const NATURES = [
@@ -27,6 +29,27 @@ const VALEURS_VIDES = {
   budget_prevu: '',
 };
 
+const NATURES_CONNUES = NATURES.flatMap(([, options]) => options);
+
+// Valeurs du formulaire pour un chantier existant (nom = nature des travaux, ou « Autre » + précision)
+function valeursDe(chantier) {
+  const v = (x) => (x === null || x === undefined ? '' : String(x));
+  return {
+    ...VALEURS_VIDES,
+    nature_travaux: v(chantier.nom),
+    description: v(chantier.description),
+    reference: v(chantier.reference),
+    client_nom: v(chantier.client_nom),
+    client_telephone: v(chantier.client_telephone),
+    client_email: v(chantier.client_email),
+    adresse: v(chantier.adresse),
+    ville: v(chantier.ville),
+    pays: v(chantier.pays),
+    date_debut: dateSaisie(chantier.date_debut),
+    date_fin_prevue: dateSaisie(chantier.date_fin_prevue),
+  };
+}
+
 function Section({ titre, children }) {
   return (
     <fieldset className="space-y-4">
@@ -40,15 +63,18 @@ function Section({ titre, children }) {
  * @param {(idChantier: number) => void} onSaved
  * @param {() => void} onCancel
  * @param {(modifie: boolean) => void} [onModifie]
+ * @param {object} [chantier] chantier à modifier (sinon : création)
  */
-export default function FormulaireChantier({ onSaved, onCancel, onModifie }) {
+export default function FormulaireChantier({ onSaved, onCancel, onModifie, chantier }) {
+  const enModification = Boolean(chantier);
+  const initiales = useMemo(() => (chantier ? valeursDe(chantier) : VALEURS_VIDES), [chantier]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [values, setValues] = useState(VALEURS_VIDES);
+  const [values, setValues] = useState(initiales);
 
   useEffect(() => {
-    onModifie?.(Object.values(values).some((v) => String(v).trim() !== ''));
-  }, [values, onModifie]);
+    onModifie?.(Object.keys(values).some((k) => String(values[k]).trim() !== String(initiales[k]).trim()));
+  }, [values, initiales, onModifie]);
 
   const handleChange = (field) => (e) => setValues((prev) => ({ ...prev, [field]: e.target.value }));
 
@@ -69,15 +95,18 @@ export default function FormulaireChantier({ onSaved, onCancel, onModifie }) {
     setError('');
     setLoading(true);
     try {
-      const res = await fetch('/api/chantiers', {
-        method: 'POST',
+      const { nature_travaux, budget_prevu, ...autres } = values;
+      const res = await fetch(enModification ? `/api/chantiers/${chantier.id_chantier}` : '/api/chantiers', {
+        method: enModification ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...values, nom: values.nature_travaux }),
+        body: JSON.stringify(enModification ? { ...autres, nom: nature_travaux } : { ...values, nom: nature_travaux }),
       });
       const result = await res.json();
-      if (!res.ok || !result.success) throw new Error(result.error?.message || 'Erreur lors de la création du chantier');
+      if (!res.ok || !result.success) {
+        throw new Error(result.error?.message || (enModification ? 'Erreur lors de la modification' : 'Erreur lors de la création du chantier'));
+      }
       onModifie?.(false);
-      onSaved(result.data.id_chantier);
+      onSaved(enModification ? chantier.id_chantier : result.data.id_chantier);
     } catch (err) {
       setError(err.message || 'Erreur inattendue');
       setLoading(false);
@@ -86,13 +115,22 @@ export default function FormulaireChantier({ onSaved, onCancel, onModifie }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-7">
-      <p className="text-[15px] text-app-muted">Seule la nature des travaux est obligatoire. Le reste peut être complété plus tard.</p>
+      <p className="text-[15px] text-app-muted">
+        {enModification
+          ? 'Chaque modification est gardée dans l’historique du chantier, avec son auteur. Le budget se gère dans l’onglet Budget, le statut par le bouton Statut.'
+          : 'Seule la nature des travaux est obligatoire. Le reste peut être complété plus tard.'}
+      </p>
 
       <Section titre="Travaux">
         <div className="grid gap-4 sm:grid-cols-2">
           <Champ label="Nature des travaux *" htmlFor="nc-nature">
             <select id="nc-nature" value={values.nature_travaux} onChange={handleChange('nature_travaux')} className="select-neu" required>
               <option value="">Sélectionner</option>
+              {/* Ancien chantier dont le nom n'est pas dans la liste : on le garde tel quel */}
+              {enModification && initiales.nature_travaux && initiales.nature_travaux !== 'Autre'
+                && !NATURES_CONNUES.includes(initiales.nature_travaux) && (
+                <option value={initiales.nature_travaux}>{initiales.nature_travaux}</option>
+              )}
               {NATURES.map(([groupe, options]) => (
                 <optgroup key={groupe} label={groupe}>
                   {options.map((o) => <option key={o}>{o}</option>)}
@@ -143,7 +181,7 @@ export default function FormulaireChantier({ onSaved, onCancel, onModifie }) {
         </div>
       </Section>
 
-      <Section titre="Calendrier et budget">
+      <Section titre={enModification ? 'Calendrier' : 'Calendrier et budget'}>
         <div className="grid gap-4 sm:grid-cols-3">
           <Champ label="Date de début" htmlFor="nc-debut">
             <input id="nc-debut" type="date" value={values.date_debut} onChange={handleChange('date_debut')} className="input-neu" />
@@ -151,9 +189,11 @@ export default function FormulaireChantier({ onSaved, onCancel, onModifie }) {
           <Champ label="Fin prévue" htmlFor="nc-fin">
             <input id="nc-fin" type="date" value={values.date_fin_prevue} min={values.date_debut || undefined} onChange={handleChange('date_fin_prevue')} className="input-neu" />
           </Champ>
-          <Champ label="Budget prévu" htmlFor="nc-budget">
-            <input id="nc-budget" type="number" min="0" step="any" inputMode="decimal" value={values.budget_prevu} onChange={handleChange('budget_prevu')} className="input-neu" />
-          </Champ>
+          {!enModification && (
+            <Champ label="Budget prévu" htmlFor="nc-budget">
+              <input id="nc-budget" type="number" min="0" step="any" inputMode="decimal" value={values.budget_prevu} onChange={handleChange('budget_prevu')} className="input-neu" />
+            </Champ>
+          )}
         </div>
       </Section>
 
@@ -162,7 +202,7 @@ export default function FormulaireChantier({ onSaved, onCancel, onModifie }) {
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <button type="button" onClick={onCancel} className="btn btn-soft">Annuler</button>
         <button type="submit" disabled={loading} className="btn btn-primary">
-          {loading ? 'Création…' : 'Créer le chantier'}
+          {enModification ? (loading ? 'Enregistrement…' : 'Enregistrer') : (loading ? 'Création…' : 'Créer le chantier')}
         </button>
       </div>
     </form>

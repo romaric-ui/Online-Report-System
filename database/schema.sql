@@ -150,6 +150,42 @@ CREATE TABLE `ChantierMembre` (
   CONSTRAINT `chantiermembre_ibfk_3` FOREIGN KEY (`affecte_par`) REFERENCES `Utilisateur` (`id_utilisateur`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Migration 027 : modifications et changements de statut d'un chantier, avec leur auteur
+CREATE TABLE `ChantierHistorique` (
+  `id_historique` int NOT NULL AUTO_INCREMENT,
+  `id_chantier` int NOT NULL,
+  `action` enum('modification','demarrer','pause','reprendre','terminer','annuler','rouvrir') NOT NULL,
+  `changements` json NOT NULL,
+  `modifie_par` int NOT NULL,
+  `modifie_le` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_historique`),
+  KEY `idx_chantierhistorique_chantier` (`id_chantier`,`modifie_le`),
+  KEY `modifie_par` (`modifie_par`),
+  CONSTRAINT `fk_chantierhistorique_id_chantier` FOREIGN KEY (`id_chantier`) REFERENCES `Chantier` (`id_chantier`) ON DELETE CASCADE,
+  CONSTRAINT `fk_chantierhistorique_modifie_par` FOREIGN KEY (`modifie_par`) REFERENCES `Utilisateur` (`id_utilisateur`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Migration 027 : périodes de pause d'un chantier (pointage refusé de debut inclus à fin exclue)
+CREATE TABLE `ChantierPause` (
+  `id_pause` int NOT NULL AUTO_INCREMENT,
+  `id_chantier` int NOT NULL,
+  `debut` date NOT NULL,
+  `fin` date DEFAULT NULL,
+  `motif` enum('intemperies','paiement_client','materiaux','autorisation','decision_client','autre') NOT NULL,
+  `detail` varchar(255) DEFAULT NULL,
+  `reprise_prevue` date DEFAULT NULL,
+  `mise_par` int NOT NULL,
+  `reprise_par` int DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id_pause`),
+  KEY `idx_chantierpause_chantier` (`id_chantier`,`debut`),
+  KEY `mise_par` (`mise_par`),
+  KEY `reprise_par` (`reprise_par`),
+  CONSTRAINT `fk_chantierpause_id_chantier` FOREIGN KEY (`id_chantier`) REFERENCES `Chantier` (`id_chantier`) ON DELETE CASCADE,
+  CONSTRAINT `fk_chantierpause_mise_par` FOREIGN KEY (`mise_par`) REFERENCES `Utilisateur` (`id_utilisateur`) ON DELETE RESTRICT,
+  CONSTRAINT `fk_chantierpause_reprise_par` FOREIGN KEY (`reprise_par`) REFERENCES `Utilisateur` (`id_utilisateur`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `ChatMessage` (
   `id_message` int NOT NULL AUTO_INCREMENT,
   `id_conversation` int NOT NULL,
