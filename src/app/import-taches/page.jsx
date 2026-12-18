@@ -10,7 +10,7 @@ export default function ImportTachesPage() {
   const fileRef = useRef(null);
 
   const [chantiers, setChantiers] = useState([]);
-  const [chantierId, setChantierId] = useState('');
+  const [chantierId, setChantierId] = useState(''); // numéro du chantier dans l'entreprise (adresse /api/chantiers/<numero>)
   const [file, setFile] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -81,7 +81,7 @@ export default function ImportTachesPage() {
 
   async function downloadTemplate() {
     // Le chantier n'est pas nécessaire pour le template, on prend le premier disponible
-    const id = chantierId || chantiers[0]?.id_chantier;
+    const id = chantierId || chantiers[0]?.numero;
     if (!id) return setError('Aucun chantier disponible');
 
     const res = await fetch(`/api/chantiers/${id}/taches/import`);
@@ -118,7 +118,7 @@ export default function ImportTachesPage() {
           <select value={chantierId} onChange={(e) => setChantierId(e.target.value)} style={inputStyle}>
             <option value="">— Sélectionnez un chantier —</option>
             {chantiers.map((c) => (
-              <option key={c.id_chantier} value={c.id_chantier}>{c.nom}</option>
+              <option key={c.id_chantier} value={c.numero}>{c.nom}</option>
             ))}
           </select>
 

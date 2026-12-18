@@ -315,7 +315,7 @@ export default function DashboardProjetPage() {
                 return (
                   <button
                     key={c.id_chantier}
-                    onClick={() => router.push(`/chantiers/${c.id_chantier}`)}
+                    onClick={() => router.push(`/chantiers/${c.numero}`)}
                     className={`text-left bg-app-subtle hover:bg-app-hover border border-app-border hover:border-app-border-strong rounded-xl p-5 transition-colors ${focusRing}`}
                   >
                     <div className="flex items-start justify-between gap-3 mb-4">
@@ -418,7 +418,7 @@ export default function DashboardProjetPage() {
                            ' a déclaré un incident'}
                           {' sur '}
                           <button
-                            onClick={() => router.push(`/chantiers/${a.id_chantier}`)}
+                            onClick={() => router.push(`/chantiers/${a.numero}`)}
                             className={`font-semibold text-app-accent-text hover:underline rounded ${focusRing}`}
                           >
                             {a.chantier_nom}

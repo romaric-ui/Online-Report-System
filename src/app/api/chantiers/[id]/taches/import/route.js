@@ -17,7 +17,7 @@ async function authorizeChantier(params) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
   requireTenant(session);
 
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
 
   await verifyChantierAcces(chantierId, session);
   return { session, chantierId };

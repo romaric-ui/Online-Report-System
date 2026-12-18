@@ -176,7 +176,7 @@ export default function RapportInspectionPage({ params }) {
       const res = await fetch(`/api/reports/${id}`, { method: 'DELETE' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Le rapport n’a pas pu être supprimé.');
-      router.push(rapport.id_chantier ? `/chantiers/${rapport.id_chantier}/rapport-auto` : '/dashboard');
+      router.push(rapport.chantier_numero ? `/chantiers/${rapport.chantier_numero}/rapport-auto` : '/dashboard');
     } catch (err) {
       setError(err.message);
       setSuppression(false);
@@ -189,7 +189,7 @@ export default function RapportInspectionPage({ params }) {
 
   return (
     <AppLayout>
-      <Link href={rapport.id_chantier ? `/chantiers/${rapport.id_chantier}/rapport-auto` : '/dashboard'}
+      <Link href={rapport.chantier_numero ? `/chantiers/${rapport.chantier_numero}/rapport-auto` : '/dashboard'}
         className="inline-flex items-center gap-2 mb-4 text-[15px] text-app-muted hover:text-app-text">
         <ArrowLeft className="w-4 h-4" aria-hidden="true" />
         {rapport.id_chantier ? `Rapports du chantier ${rapport.chantier_nom || ''}` : 'Mes rapports'}

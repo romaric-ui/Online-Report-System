@@ -18,7 +18,7 @@ async function handleGET(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.suivreBudget);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);
@@ -37,7 +37,7 @@ async function handlePOST(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.suivreBudget);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
@@ -68,7 +68,7 @@ async function handlePUT(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.gererBudget);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();

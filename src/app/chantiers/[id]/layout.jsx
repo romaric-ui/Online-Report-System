@@ -12,6 +12,7 @@ import StatutBadge from '../../components/StatutBadge';
 import { ChantierContext } from '../../components/chantier/ChantierContext';
 import { useDroits } from '../../components/app/AppKit';
 import ActionsChantier, { BandeauPause } from '../../components/chantier/ActionsChantier';
+import { libelleNumero } from '../../../../lib/chantier-statut';
 
 const ONGLETS = [
   { cle: '',             label: "Vue d'ensemble" },
@@ -72,7 +73,9 @@ export default function ChantierLayout({ children }) {
                 Chantiers
               </Link>
               <ChevronRight className="w-4 h-4 text-app-faint" aria-hidden="true" />
-              <span className="font-data text-[13px] text-app-faint">{chantier?.reference || `#${id}`}</span>
+              <span className="font-data text-[13px] text-app-faint">
+                {libelleNumero(id)}{chantier?.reference ? ` · ${chantier.reference}` : ''}
+              </span>
             </nav>
 
             <div className="mt-2 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">

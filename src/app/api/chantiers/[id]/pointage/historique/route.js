@@ -14,7 +14,7 @@ async function handleGET(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.pointer);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const id = validateId(new URL(request.url).searchParams.get('id_pointage'), 'ID pointage');

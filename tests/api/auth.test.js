@@ -167,6 +167,17 @@ describe('Middleware', () => {
     expect(cible(await page('/chantiers'))).toBe('http://localhost/upgrade');
     expect(cible(await page('/dashboard'))).toBeNull();
   });
+
+  it('Paramètres : administrateur de l’entreprise seul ; chef, conducteur et ouvrier renvoyés ; particulier admis', async () => {
+    for (const roleEntreprise of [2, 3, 4]) {
+      jwt.getToken.mockResolvedValue({ userId: 10, role: 'user', entrepriseId: 1, roleEntreprise });
+      expect(cible(await page('/parametres')), `rôle ${roleEntreprise}`).toBe('http://localhost/dashboard-projet');
+    }
+    jwt.getToken.mockResolvedValue({ userId: 10, role: 'user', entrepriseId: 1, roleEntreprise: 1 });
+    expect(cible(await page('/parametres'))).toBeNull();
+    jwt.getToken.mockResolvedValue({ userId: 11, role: 'user', entrepriseId: null, roleEntreprise: null });
+    expect(cible(await page('/parametres'))).toBeNull();
+  });
 });
 
 describe('Middleware : en-têtes de sécurité', () => {

@@ -18,7 +18,7 @@ vi.mock('../../src/app/api/auth/[...nextauth]/options.js', () => ({ authOptions:
 vi.mock('../../lib/plan-guard.js', () => ({ checkPlanLimit: vi.fn(async () => {}), checkFeature: vi.fn(async () => {}) }));
 vi.mock('../../lib/repositories/chantier.repository.js', async () => {
   const { fauxChantierRepo } = await import('../helpers/chantiers.js');
-  repos.chantierRepo = { ...fauxChantierRepo(), findByEntreprise: vi.fn(), create: vi.fn() };
+  repos.chantierRepo = { ...fauxChantierRepo(), findByEntreprise: vi.fn(), creerNumerote: vi.fn() };
   return { chantierRepo: repos.chantierRepo };
 });
 vi.mock('../../lib/repositories/document.repository.js', () => ({ documentRepo: { findOneBy: vi.fn(async () => null) } }));
@@ -56,7 +56,7 @@ beforeEach(() => {
     return membreParDefaut(sql, params);
   });
   repos.chantierRepo.findByEntreprise.mockReset().mockResolvedValue({ data: [], pagination: {} });
-  repos.chantierRepo.create.mockReset().mockResolvedValue({ id_chantier: 77 });
+  repos.chantierRepo.creerNumerote.mockReset().mockResolvedValue({ id_chantier: 77, numero: 3 });
   stockage.lireFichier.mockReset().mockResolvedValue({ contenu: 'JPG', entetes: {} });
 });
 

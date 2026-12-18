@@ -41,7 +41,7 @@ async function handleGET(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.pointer);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);
@@ -64,7 +64,7 @@ async function handlePOST(request, { params }) {
 
   const entrepriseId = requireTenant(session);
   requireRole(session, DROITS.pointer);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();

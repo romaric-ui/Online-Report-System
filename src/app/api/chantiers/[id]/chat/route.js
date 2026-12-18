@@ -36,7 +36,7 @@ async function handleGET(request, { params }) {
 
   const entrepriseId = requireTenant(session);
   await checkFeature(entrepriseId, 'chat');
-  const chantierId   = await parseChantierId(params);
+  const chantierId   = await parseChantierId(params, session);
 
   const chantier = await verifyChantierAcces(chantierId, session);
 
@@ -84,7 +84,7 @@ async function handlePOST(request, { params }) {
 
   const entrepriseId = requireTenant(session);
   await checkFeature(entrepriseId, 'chat');
-  const chantierId   = await parseChantierId(params);
+  const chantierId   = await parseChantierId(params, session);
 
   const chantier = await verifyChantierAcces(chantierId, session);
 

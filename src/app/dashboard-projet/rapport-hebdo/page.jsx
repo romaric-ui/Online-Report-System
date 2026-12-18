@@ -249,7 +249,7 @@ export default function RapportHebdoPage() {
                           <td className="px-5 py-3">
                             <button
                               type="button"
-                              onClick={() => router.push(`/chantiers/${c.id_chantier}`)}
+                              onClick={() => router.push(`/chantiers/${c.numero}`)}
                               className="text-left text-[15px] font-semibold text-app-text hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent rounded"
                             >
                               {c.nom}

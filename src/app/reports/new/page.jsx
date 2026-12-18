@@ -50,7 +50,9 @@ function NouveauRapport() {
       .catch(() => setChantiers([]));
   }, [session, status, router]);
 
-  const retour = () => router.push(chantierId && searchParams.get('chantier') ? `/chantiers/${chantierId}/rapport-auto` : '/dashboard');
+  // Retour à l'onglet Rapports du chantier d'origine : son adresse porte le numéro du chantier, pas l'identifiant
+  const numeroOrigine = chantiers.find((c) => String(c.id_chantier) === searchParams.get('chantier'))?.numero;
+  const retour = () => router.push(numeroOrigine ? `/chantiers/${numeroOrigine}/rapport-auto` : '/dashboard');
 
   const addReport = async (formulaire) => {
     if (!membre && limiteInfo?.limite_atteinte) { setShowPaywall(true); return; }

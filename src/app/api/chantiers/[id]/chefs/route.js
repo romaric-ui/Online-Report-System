@@ -16,7 +16,7 @@ async function contexte(request, params) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
   const entrepriseId = parseInt(requireTenant(session), 10);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   return { session, entrepriseId, chantierId };
 }
 

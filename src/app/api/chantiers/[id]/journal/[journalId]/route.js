@@ -16,7 +16,7 @@ async function handlePUT(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.tenirJournal);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const id = validateId((await params).journalId, 'ID journal');

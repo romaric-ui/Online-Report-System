@@ -18,7 +18,7 @@ async function contexte(params) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
   const entrepriseId = parseInt(requireTenant(session), 10);
   requireRole(session, DROITS.redigerRapport);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   const chantier = await verifyChantierAcces(chantierId, session);
   return { session, entrepriseId, chantierId, chantier };
 }
@@ -65,7 +65,7 @@ async function handlePOST(request, { params }) {
     nomChantier: chantier.nom,
     periode: libellePeriodeRapport(periode.dateDebut, periode.dateFin),
     auteur: nomComplet(session.user),
-    chemin: `/chantiers/${chantierId}/rapport-auto`,
+    chemin: `/chantiers/${chantier.numero}/rapport-auto`,
   })));
 
   return createdResponse({

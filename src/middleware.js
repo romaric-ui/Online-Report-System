@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { nouveauNonce, politiqueContenu, entetesCommuns, adresseHttps } from '../lib/entetes-securite.js';
+import { aLeDroit } from '../lib/droits.js';
 
 // Fichiers statiques de public/ (logo, images) : seuls chemins publics repérés par leur extension
 const FICHIER_STATIQUE = /\.(?:png|jpe?g|gif|webp|svg|ico|txt|xml|webmanifest|woff2?)$/i;
@@ -105,6 +106,13 @@ export async function middleware(request) {
     }
   }
 
+  // Paramètres de l'entreprise : son administrateur seul (gererEntreprise), même en lecture.
+  // Les particuliers gardent leur page ; PUT /api/parametres refuse aussi les autres rôles.
+  if (token.entrepriseId && !aLeDroit(token.roleEntreprise, 'gererEntreprise')
+    && (pathname === '/parametres' || pathname.startsWith('/parametres/'))) {
+    return rediriger('/dashboard-projet');
+  }
+
   return response;
 }
 
@@ -113,4 +121,4 @@ export const config = {
   matcher: [
     '/((?!_next/static|_next/image|favicon.ico).*)',
   ],
-};
+};

@@ -24,7 +24,7 @@ async function handleGET(request, { params }) {
   }
 
   requireTenant(session);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
   const [chantierWithStats, pause, nbModifications] = await Promise.all([
     chantierRepo.findWithStats(chantierId),
@@ -46,7 +46,7 @@ async function handlePUT(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.gererChantier);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   const chantier = await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
@@ -91,7 +91,7 @@ async function handleDELETE(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.supprimerChantier);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
   // Un chantier qui a un historique (pointages, dépenses, sécurité, journal, photos, documents,
   // rapports) ne s'efface pas : la base le refuse ; il se clôt (Terminé ou Annulé)

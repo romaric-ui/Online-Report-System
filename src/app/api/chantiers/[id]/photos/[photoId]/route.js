@@ -19,7 +19,7 @@ async function contexte(params) {
   const session = await getServerSession(authOptions);
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
   requireTenant(session);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const id = validateId((await params).photoId, 'ID photo');

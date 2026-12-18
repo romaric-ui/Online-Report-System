@@ -78,7 +78,7 @@ async function handlePOST(request) {
     throw new ValidationError('La date de fin doit être supérieure ou égale à la date de début');
   }
 
-  const chantier = await chantierRepo.create({
+  const chantier = await chantierRepo.creerNumerote({
     id_entreprise: entrepriseId,
     nom,
     reference: reference || null,
@@ -103,7 +103,8 @@ async function handlePOST(request) {
     );
   }
 
-  return createdResponse({ message: 'Chantier créé avec succès', id_chantier: chantier.id_chantier });
+  // L'adresse de la page est /chantiers/<numero> (numéro dans l'entreprise)
+  return createdResponse({ message: 'Chantier créé avec succès', id_chantier: chantier.id_chantier, numero: chantier.numero });
 }
 
 export const GET = apiHandler(handleGET);

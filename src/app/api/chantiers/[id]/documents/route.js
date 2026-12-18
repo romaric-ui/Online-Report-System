@@ -48,7 +48,7 @@ async function handleGET(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   requireTenant(session);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);
@@ -70,7 +70,7 @@ async function handlePOST(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.gererChantier);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const formData  = await request.formData();
@@ -125,7 +125,7 @@ async function handleDELETE(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.gererChantier);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const { searchParams } = new URL(request.url);

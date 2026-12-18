@@ -161,7 +161,7 @@ export default function ActionsChantier({ chantier, recharger }) {
   const changerStatut = async (action, extra = {}) => {
     setEnCours(true); setErreur('');
     try {
-      await envoyer(`/api/chantiers/${chantier.id_chantier}/statut`, {
+      await envoyer(`/api/chantiers/${chantier.numero}/statut`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...extra }),
       });
       setConfirmation(null);
@@ -268,7 +268,7 @@ export default function ActionsChantier({ chantier, recharger }) {
         )}
       </Modal>
 
-      <FenetreHistorique chantierId={chantier.id_chantier} ouvert={historiqueOuvert} onFermer={() => setHistoriqueOuvert(false)} />
+      <FenetreHistorique chantierId={chantier.numero} ouvert={historiqueOuvert} onFermer={() => setHistoriqueOuvert(false)} />
     </div>
   );
 }

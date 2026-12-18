@@ -21,7 +21,7 @@ async function contexte(params) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
   requireTenant(session);
   requireRole(session, DROITS.redigerRapport);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   const chantier = await verifyChantierAcces(chantierId, session);
   const v = validateId((await params).rapportId, 'ID rapport');
   if (!v.isValid) throw new ValidationError(v.error);
@@ -96,7 +96,7 @@ async function handlePUT(request, { params }) {
       valide: body.statut === 'valide',
       commentaire,
       validateur: nomComplet(session.user),
-      chemin: `/chantiers/${chantierId}/rapport-auto`,
+      chemin: `/chantiers/${chantier.numero}/rapport-auto`,
     });
     emailEnvoye = envoi.success;
   }

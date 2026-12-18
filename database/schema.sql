@@ -103,6 +103,7 @@ CREATE TABLE `BudgetChantier` (
 CREATE TABLE `Chantier` (
   `id_chantier` int NOT NULL AUTO_INCREMENT,
   `id_entreprise` int NOT NULL,
+  `numero` int unsigned NOT NULL,
   `nom` varchar(255) NOT NULL,
   `reference` varchar(50) DEFAULT NULL,
   `description` text,
@@ -128,6 +129,7 @@ CREATE TABLE `Chantier` (
   `supprime_le` datetime DEFAULT NULL,
   `supprime_par` int DEFAULT NULL,
   PRIMARY KEY (`id_chantier`),
+  UNIQUE KEY `uk_chantier_numero` (`id_entreprise`,`numero`),
   KEY `created_by` (`created_by`),
   KEY `idx_chantier_entreprise` (`id_entreprise`),
   KEY `idx_chantier_statut` (`statut`),
@@ -314,6 +316,7 @@ CREATE TABLE `Entreprise` (
   `couleur_principale` varchar(7) NOT NULL DEFAULT '#2563eb',
   `pied_page_rapport` varchar(255) DEFAULT NULL,
   `site_web` varchar(255) DEFAULT NULL,
+  `compteur_chantiers` int unsigned NOT NULL DEFAULT '0',
   PRIMARY KEY (`id_entreprise`),
   UNIQUE KEY `slug` (`slug`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

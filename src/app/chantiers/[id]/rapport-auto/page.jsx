@@ -9,6 +9,7 @@ import {
 import StatutBadge from '../../../components/StatutBadge';
 import Modal from '../../../components/Modal';
 import { GRAVITE, TYPE_INCIDENT } from '../../../components/chantier/HseKit';
+import { useChantier } from '../../../components/chantier/ChantierContext';
 import {
   Alerte, Champ, EnTetePage, EtatVide, GrilleKpi, Kpi, Panneau, Pastille, Progression, dateSaisie, useDroits,
 } from '../../../components/app/AppKit';
@@ -422,6 +423,8 @@ function ContenuRapport({ data, nomEntreprise }) {
 
 export default function RapportsChantierPage({ params: paramsPromise }) {
   const { id } = use(paramsPromise);
+  // L'adresse porte le numéro du chantier ; les rapports d'inspection le désignent par son identifiant
+  const idChantier = useChantier().chantier?.id_chantier;
   const { data: session } = useSession();
   const peut = useDroits();
   const moi = Number(session?.user?.id);
@@ -463,15 +466,20 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
   useEffect(() => {
     if (!peut('redigerRapport')) return;
     chargerRapports();
-    fetch(`/api/reports?chantier=${id}`)
-      .then((r) => r.json())
-      .then((json) => { if (json.success) setInspections(json.data); })
-      .catch(() => {});
     fetch('/api/parametres')
       .then((r) => r.json())
       .then((json) => { if (json.success && json.data) setBranding(json.data); })
       .catch(() => {});
   }, [id, peut, chargerRapports]);
+
+  // Rapports d'inspection du chantier, une fois son identifiant connu (en-tête chargé)
+  useEffect(() => {
+    if (!peut('redigerRapport') || !idChantier) return;
+    fetch(`/api/reports?chantier=${idChantier}`)
+      .then((r) => r.json())
+      .then((json) => { if (json.success) setInspections(json.data); })
+      .catch(() => {});
+  }, [idChantier, peut]);
 
   // Un aperçu ne vaut que pour la période et les sections choisies : le modifier l'efface
   const changerPeriode = (debut, fin) => {
@@ -658,7 +666,7 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
 
       <Panneau titre="Rapports d’inspection" compteur={inspections.length} className="mb-6" corps={false}
         action={(
-          <Link href={`/reports/new?chantier=${id}`} className="btn btn-soft">
+          <Link href={`/reports/new?chantier=${idChantier || ''}`} className="btn btn-soft">
             <Plus className="w-4 h-4" aria-hidden="true" /> Nouvelle inspection
           </Link>
         )}>

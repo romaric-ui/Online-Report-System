@@ -78,7 +78,7 @@ async function handleGET() {
 
     // Chantiers actifs avec dernière activité
     chantierRepo.raw(
-      `SELECT c.id_chantier, c.nom, c.reference, c.statut, c.progression,
+      `SELECT c.id_chantier, c.numero, c.nom, c.reference, c.statut, c.progression,
          c.date_fin_prevue,
          COALESCE(SUM(d.montant), 0) AS total_depense,
          c.budget_prevu,
@@ -91,7 +91,7 @@ async function handleGET() {
        ) j ON c.id_chantier = j.id_chantier
        WHERE c.id_entreprise = ?${visiblesC}
          AND c.statut NOT IN ('annule','termine')
-       GROUP BY c.id_chantier, c.nom, c.reference, c.statut, c.progression,
+       GROUP BY c.id_chantier, c.numero, c.nom, c.reference, c.statut, c.progression,
                 c.date_fin_prevue, c.budget_prevu, j.derniere_activite
        ORDER BY c.statut = 'en_cours' DESC, c.nom ASC`,
       [eid]
@@ -99,7 +99,7 @@ async function handleGET() {
 
     // Chantiers en retard
     chantierRepo.raw(
-      `SELECT id_chantier, nom, date_fin_prevue,
+      `SELECT id_chantier, numero, nom, date_fin_prevue,
          DATEDIFF(CURDATE(), date_fin_prevue) AS jours_retard
        FROM Chantier
        WHERE id_entreprise = ?${visibles} AND date_fin_prevue < CURDATE()
@@ -110,14 +110,14 @@ async function handleGET() {
 
     // Budgets dépassés > 90%
     chantierRepo.raw(
-      `SELECT c.id_chantier, c.nom, c.budget_prevu,
+      `SELECT c.id_chantier, c.numero, c.nom, c.budget_prevu,
          COALESCE(SUM(d.montant), 0) AS total_depense,
          ROUND(COALESCE(SUM(d.montant), 0) / NULLIF(c.budget_prevu, 0) * 100, 1) AS pct
        FROM Chantier c
        LEFT JOIN Depense d ON c.id_chantier = d.id_chantier AND d.statut = 'validee'
        WHERE c.id_entreprise = ?${visiblesC} AND c.budget_prevu > 0
          AND c.statut NOT IN ('termine','annule')
-       GROUP BY c.id_chantier, c.nom, c.budget_prevu
+       GROUP BY c.id_chantier, c.numero, c.nom, c.budget_prevu
        HAVING pct >= 90
        ORDER BY pct DESC LIMIT 5`,
       [eid]
@@ -126,7 +126,7 @@ async function handleGET() {
     // Incidents non clos
     chantierRepo.raw(
       `SELECT i.id_incident, i.gravite, i.type_incident,
-         c.id_chantier, c.nom AS chantier_nom
+         c.id_chantier, c.numero, c.nom AS chantier_nom
        FROM IncidentSecurite i
        JOIN Chantier c ON i.id_chantier = c.id_chantier
        WHERE c.id_entreprise = ?${visiblesC} AND i.statut != 'clos'
@@ -147,19 +147,19 @@ async function handleGET() {
   alertesRetard.forEach(a => alertes.push({
     type: 'retard', urgence: 'rouge',
     message: `"${a.nom}" en retard de ${a.jours_retard} jour(s)`,
-    lien: `/chantiers/${a.id_chantier}`,
+    lien: `/chantiers/${a.numero}`,
   }));
 
   alertesBudget.forEach(a => alertes.push({
     type: 'budget', urgence: a.pct >= 100 ? 'rouge' : 'orange',
     message: `"${a.nom}" : budget consommé à ${a.pct}%`,
-    lien: `/chantiers/${a.id_chantier}/budget`,
+    lien: `/chantiers/${a.numero}/budget`,
   }));
 
   alertesIncidents.forEach(a => alertes.push({
     type: 'incident', urgence: ['tres_grave','grave'].includes(a.gravite) ? 'rouge' : 'orange',
     message: `Incident ouvert : ${a.type_incident.replace(/_/g,' ')} — ${a.chantier_nom}`,
-    lien: `/chantiers/${a.id_chantier}/securite`,
+    lien: `/chantiers/${a.numero}/securite`,
   }));
 
   return successResponse({

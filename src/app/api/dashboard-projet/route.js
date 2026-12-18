@@ -144,7 +144,7 @@ async function handleGET() {
 
   const chantiers = await chantierRepo.raw(
     `SELECT
-      c.id_chantier, c.nom, c.reference, c.statut, c.progression,
+      c.id_chantier, c.numero, c.nom, c.reference, c.statut, c.progression,
       c.budget_prevu, c.date_fin_prevue,
       COALESCE(d.total_depense, 0)   AS total_depense,
       COALESCE(t.nb_taches, 0)       AS nombre_taches,
@@ -187,7 +187,7 @@ async function handleGET() {
   ] = await Promise.all([
     // Chantiers en retard (une pause suspend l'alerte)
     chantierRepo.raw(
-      `SELECT id_chantier, nom, date_fin_prevue,
+      `SELECT id_chantier, numero, nom, date_fin_prevue,
          DATEDIFF(CURDATE(), date_fin_prevue) AS jours_retard
        FROM Chantier
        WHERE id_entreprise = ?${visibles} AND date_fin_prevue < CURDATE()
@@ -197,21 +197,21 @@ async function handleGET() {
     ),
     // Budgets > 90%
     chantierRepo.raw(
-      `SELECT c.id_chantier, c.nom, c.budget_prevu,
+      `SELECT c.id_chantier, c.numero, c.nom, c.budget_prevu,
          COALESCE(SUM(d.montant),0) AS total_depense,
          ROUND(COALESCE(SUM(d.montant),0) / NULLIF(c.budget_prevu,0) * 100, 1) AS pct
        FROM Chantier c
        LEFT JOIN Depense d ON c.id_chantier = d.id_chantier AND d.statut = 'validee'
        WHERE c.id_entreprise = ?${visiblesC} AND c.budget_prevu > 0
          AND c.statut NOT IN ('termine','annule')
-       GROUP BY c.id_chantier, c.nom, c.budget_prevu
+       GROUP BY c.id_chantier, c.numero, c.nom, c.budget_prevu
        HAVING pct >= 90
        ORDER BY pct DESC LIMIT 5`,
       [eid]
     ),
     // Tâches en retard (max 5), hors chantiers en pause ou clos
     chantierRepo.raw(
-      `SELECT t.id_tache, t.nom AS tache_nom, c.id_chantier, c.nom AS chantier_nom,
+      `SELECT t.id_tache, t.nom AS tache_nom, c.id_chantier, c.numero, c.nom AS chantier_nom,
          DATEDIFF(CURDATE(), t.date_fin_prevue) AS jours_retard
        FROM Tache t
        JOIN Chantier c ON t.id_chantier = c.id_chantier
@@ -235,7 +235,7 @@ async function handleGET() {
     // Incidents non clos
     chantierRepo.raw(
       `SELECT i.id_incident, i.type_incident, i.gravite, i.statut,
-         c.id_chantier, c.nom AS chantier_nom,
+         c.id_chantier, c.numero, c.nom AS chantier_nom,
          DATEDIFF(CURDATE(), i.created_at) AS jours
        FROM IncidentSecurite i
        JOIN Chantier c ON i.id_chantier = c.id_chantier
@@ -254,7 +254,7 @@ async function handleGET() {
     ),
     // Checklists non conformes (7 derniers jours)
     chantierRepo.raw(
-      `SELECT cl.id_checklist, cl.date_checklist, c.id_chantier, c.nom AS chantier_nom
+      `SELECT cl.id_checklist, cl.date_checklist, c.id_chantier, c.numero, c.nom AS chantier_nom
        FROM ChecklistSecurite cl
        JOIN Chantier c ON cl.id_chantier = c.id_chantier
        WHERE c.id_entreprise = ?${visiblesC} AND cl.statut = 'non_conforme'
@@ -270,7 +270,7 @@ async function handleGET() {
     type:    'retard',
     urgence: 'rouge',
     message: `Chantier "${r.nom}" en retard de ${r.jours_retard} jour(s)`,
-    lien:    `/chantiers/${r.id_chantier}`,
+    lien:    `/chantiers/${r.numero}`,
     id:      `retard-${r.id_chantier}`,
   }));
 
@@ -278,7 +278,7 @@ async function handleGET() {
     type:    'budget',
     urgence: r.pct >= 100 ? 'rouge' : 'orange',
     message: `"${r.nom}" : budget consommé à ${r.pct}%`,
-    lien:    `/chantiers/${r.id_chantier}/budget`,
+    lien:    `/chantiers/${r.numero}/budget`,
     id:      `budget-${r.id_chantier}`,
   }));
 
@@ -286,7 +286,7 @@ async function handleGET() {
     type:    'tache',
     urgence: 'orange',
     message: `Tâche "${r.tache_nom}" en retard de ${r.jours_retard}j (${r.chantier_nom})`,
-    lien:    `/chantiers/${r.id_chantier}/taches`,
+    lien:    `/chantiers/${r.numero}/taches`,
     id:      `tache-${r.id_tache}`,
   }));
 
@@ -302,7 +302,7 @@ async function handleGET() {
     type:    'incident',
     urgence: ['tres_grave','grave'].includes(r.gravite) ? 'rouge' : 'orange',
     message: `Incident ${r.type_incident.replace('_',' ')} (${r.gravite.replace('_',' ')}) ouvert — ${r.chantier_nom}`,
-    lien:    `/chantiers/${r.id_chantier}/securite`,
+    lien:    `/chantiers/${r.numero}/securite`,
     id:      `incident-${r.id_incident}`,
   }));
 
@@ -321,7 +321,7 @@ async function handleGET() {
     type:    'hse',
     urgence: 'orange',
     message: `Checklist non conforme le ${new Date(r.date_checklist).toLocaleDateString('fr-FR')} — ${r.chantier_nom}`,
-    lien:    `/chantiers/${r.id_chantier}/securite`,
+    lien:    `/chantiers/${r.numero}/securite`,
     id:      `hse-${r.id_checklist}`,
   }));
 
@@ -335,7 +335,7 @@ async function handleGET() {
         type:    'journal',
         urgence: 'bleu',
         message: `Journal du jour à remplir — ${c.nom}`,
-        lien:    `/chantiers/${c.id_chantier}/journal`,
+        lien:    `/chantiers/${c.numero}/journal`,
         id:      `journal-${c.id_chantier}`,
       }));
   }
@@ -347,7 +347,7 @@ async function handleGET() {
   // ── 4. Activité récente ───────────────────────────────────────────────────
 
   const activite_recente = await chantierRepo.raw(
-    `(SELECT 'journal' AS type, jc.id_chantier, c.nom AS chantier_nom,
+    `(SELECT 'journal' AS type, jc.id_chantier, c.numero, c.nom AS chantier_nom,
         jc.created_at AS date_action,
         CONCAT(u.prenom, ' ', u.nom) AS auteur,
         COALESCE(jc.travaux_realises, jc.resume, 'Journal mis à jour') AS detail
@@ -356,7 +356,7 @@ async function handleGET() {
       JOIN Utilisateur u ON jc.redige_par = u.id_utilisateur
       WHERE c.id_entreprise = ?${visiblesC})
     UNION ALL
-    (SELECT 'photo' AS type, p.id_chantier, c.nom AS chantier_nom,
+    (SELECT 'photo' AS type, p.id_chantier, c.numero, c.nom AS chantier_nom,
         p.created_at AS date_action,
         COALESCE(CONCAT(u.prenom,' ',u.nom), 'Utilisateur') AS auteur,
         COALESCE(p.legende, 'Photo ajoutée') AS detail
@@ -365,7 +365,7 @@ async function handleGET() {
       LEFT JOIN Utilisateur u ON p.prise_par = u.id_utilisateur
       WHERE c.id_entreprise = ?${visiblesC})
     UNION ALL
-    (SELECT 'incident' AS type, i.id_chantier, c.nom AS chantier_nom,
+    (SELECT 'incident' AS type, i.id_chantier, c.numero, c.nom AS chantier_nom,
         i.created_at AS date_action,
         CONCAT(u.prenom, ' ', u.nom) AS auteur,
         i.description AS detail

@@ -29,7 +29,7 @@ export default function NouveauChantier() {
       <FormulaireChantier
         onModifie={fenetre.onModifie}
         onCancel={fenetre.fermer}
-        onSaved={(idChantier) => { fenetre.terminer(); router.push(`/chantiers/${idChantier}`); }}
+        onSaved={(numero) => { fenetre.terminer(); router.push(`/chantiers/${numero}`); }}
       />
     </Modal>
   );

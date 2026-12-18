@@ -38,10 +38,13 @@ try {
   const auteurId = admins[0].id_utilisateur;
 
   // ── 2. Chantier démo ────────────────────────────────────────────────────
+  // Numéro suivant de l'entreprise (migration 028 ; comme chantierRepo.creerNumerote)
+  await db.query('UPDATE Entreprise SET compteur_chantiers = compteur_chantiers + 1 WHERE id_entreprise = ?', [entrepriseId]);
+  const [[{ compteur_chantiers: numero }]] = await db.query('SELECT compteur_chantiers FROM Entreprise WHERE id_entreprise = ?', [entrepriseId]);
   const [chantierResult] = await db.query(
     `INSERT INTO Chantier (nom, description, adresse, ville, pays, statut, date_debut, date_fin_prevue,
-      budget_prevu, progression, client_nom, id_entreprise, is_demo)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      budget_prevu, progression, client_nom, id_entreprise, numero, is_demo)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON DUPLICATE KEY UPDATE nom = nom`,
     [
       'Construction Villa R+2 — Cotonou',
@@ -56,6 +59,7 @@ try {
       67,
       'Famille ADANDE',
       entrepriseId,
+      numero,
       1,
     ]
   );

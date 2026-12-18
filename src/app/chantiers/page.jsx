@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { limiteAuxChantiersAffectes } from '../../../lib/droits';
+import { libelleNumero } from '../../../lib/chantier-statut';
 import { Search, Plus, MapPin, CalendarDays, ClipboardList, User } from 'lucide-react';
 import AppLayout from '../components/AppLayout';
 import { ouvrirNouveauChantier } from '../components/chantier/NouveauChantier';
@@ -114,11 +115,13 @@ export default function ChantiersPage() {
           {chantiers.map((chantier) => (
             <li key={chantier.id_chantier}>
               <Link
-                href={`/chantiers/${chantier.id_chantier}`}
+                href={`/chantiers/${chantier.numero}`}
                 className="flex h-full flex-col rounded-xl bg-app-surface border border-app-border p-5 transition-colors hover:border-app-border-strong hover:bg-app-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-accent"
               >
                 <div className="flex items-start justify-between gap-3 mb-1">
-                  <p className="font-data text-[12px] uppercase tracking-[0.06em] text-app-muted">{chantier.reference || 'Sans référence'}</p>
+                  <p className="font-data text-[12px] uppercase tracking-[0.06em] text-app-muted">
+                    {libelleNumero(chantier.numero)}{chantier.reference ? ` · ${chantier.reference}` : ''}
+                  </p>
                   <StatutBadge statut={chantier.statut} />
                 </div>
                 <h2 className="text-[19px] font-semibold leading-[1.15] tracking-[-0.02em] text-app-text mb-3">{chantier.nom}</h2>

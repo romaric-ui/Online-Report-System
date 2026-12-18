@@ -60,7 +60,7 @@ function Section({ titre, children }) {
 }
 
 /**
- * @param {(idChantier: number) => void} onSaved
+ * @param {(numero: number) => void} onSaved - numéro du chantier dans l'entreprise (adresse /chantiers/<numero>)
  * @param {() => void} onCancel
  * @param {(modifie: boolean) => void} [onModifie]
  * @param {object} [chantier] chantier à modifier (sinon : création)
@@ -96,7 +96,7 @@ export default function FormulaireChantier({ onSaved, onCancel, onModifie, chant
     setLoading(true);
     try {
       const { nature_travaux, budget_prevu, ...autres } = values;
-      const res = await fetch(enModification ? `/api/chantiers/${chantier.id_chantier}` : '/api/chantiers', {
+      const res = await fetch(enModification ? `/api/chantiers/${chantier.numero}` : '/api/chantiers', {
         method: enModification ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(enModification ? { ...autres, nom: nature_travaux } : { ...values, nom: nature_travaux }),
@@ -106,7 +106,7 @@ export default function FormulaireChantier({ onSaved, onCancel, onModifie, chant
         throw new Error(result.error?.message || (enModification ? 'Erreur lors de la modification' : 'Erreur lors de la création du chantier'));
       }
       onModifie?.(false);
-      onSaved(enModification ? chantier.id_chantier : result.data.id_chantier);
+      onSaved(enModification ? chantier.numero : result.data.numero);
     } catch (err) {
       setError(err.message || 'Erreur inattendue');
       setLoading(false);

@@ -27,7 +27,7 @@ const dateFr = (jour) => jour.split('-').reverse().join('/');
 async function prevenir(chantier, entrepriseId, auteur, titre, message) {
   const destinataires = await chantierSuiviRepo.aPrevenir(chantier.id_chantier, entrepriseId, auteur);
   await Promise.all(destinataires.map((userId) => createNotification({
-    userId, type: 'chantier', titre, message, lien: `/chantiers/${chantier.id_chantier}`,
+    userId, type: 'chantier', titre, message, lien: `/chantiers/${chantier.numero}`,
   })));
 }
 
@@ -36,7 +36,7 @@ async function handlePOST(request, { params }) {
   if (!session?.user?.id) throw new AuthenticationError('Non authentifié');
 
   const entrepriseId = requireTenant(session);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   const chantier = await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();

@@ -61,6 +61,17 @@ describe('schema.sql', () => {
     expect(tables.get('Chantier')).toContain('supprime_le');
     expect(tables.get('Chantier')).toContain('supprime_par');
   });
+
+  it('numéro de chantier propre à l’entreprise (migration 028), comme en local', () => {
+    expect(tables.get('Chantier')).toContain('numero');
+    expect(tables.get('Entreprise')).toContain('compteur_chantiers');
+    expect(schema).toContain('  `numero` int unsigned NOT NULL,');
+    expect(schema).toContain('  UNIQUE KEY `uk_chantier_numero` (`id_entreprise`,`numero`),');
+    expect(schema).toContain("  `compteur_chantiers` int unsigned NOT NULL DEFAULT '0',");
+    const migration = readFileSync('database/migrations/028_numero_chantier.sql', 'utf8');
+    expect(migration).toContain('ADD UNIQUE KEY uk_chantier_numero (id_entreprise, numero)');
+    expect(migration).toContain('ADD COLUMN compteur_chantiers INT UNSIGNED NOT NULL DEFAULT 0');
+  });
 });
 
 describe('règles de suppression', () => {

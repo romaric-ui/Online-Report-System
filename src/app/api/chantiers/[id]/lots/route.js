@@ -23,7 +23,7 @@ async function handleGET(request, { params }) {
   }
 
   requireTenant(session);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const lots = await lotRepo.findAll({ where: 'id_chantier = ?', params: [chantierId] });
@@ -38,7 +38,7 @@ async function handlePOST(request, { params }) {
 
   requireTenant(session);
   requireRole(session, DROITS.gererChantier);
-  const chantierId = await parseChantierId(params);
+  const chantierId = await parseChantierId(params, session);
   await verifyChantierAcces(chantierId, session);
 
   const body = await request.json();
