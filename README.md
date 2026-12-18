@@ -116,7 +116,6 @@ DB_USER=root
 DB_PASSWORD=
 DB_NAME=onlinereports
 DB_PORT=3306
-USE_LOCAL_DB=true
 
 # NextAuth (OBLIGATOIRE)
 NEXTAUTH_URL=http://localhost:3000
