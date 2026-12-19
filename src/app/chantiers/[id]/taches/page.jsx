@@ -9,6 +9,7 @@ import {
   Alerte, Champ, Chargement, dateSaisie, EnTetePage, EtatVide, GrilleKpi, Kpi, Priorite, PRIORITES, Progression, useDroits,
 } from "../../../components/app/AppKit";
 import { useChantier } from "../../../components/chantier/ChantierContext";
+import { erreurAvancement } from "../../../../../lib/taches";
 
 const STATUTS = [
   { value: "a_faire",    label: "À faire" },
@@ -106,6 +107,8 @@ export default function TachesPage({ params: paramsPromise }) {
     if (form.date_debut && form.date_fin_prevue && form.date_fin_prevue < form.date_debut) {
       return setError("La date de fin doit être postérieure ou égale à la date de début.");
     }
+    const erreurPct = erreurAvancement(form.statut, parseFloat(form.pourcentage));
+    if (erreurPct) return setError(`${erreurPct}.`);
     setSaving(true);
     setError("");
 
@@ -147,6 +150,12 @@ export default function TachesPage({ params: paramsPromise }) {
   }
 
   const set = (champ) => (e) => setForm({ ...form, [champ]: e.target.value });
+  // Statut choisi : avancement ajusté quand il n'a plus de sens (à faire → 0 %, terminé → 100 %)
+  const choisirStatut = (e) => {
+    const statut = e.target.value;
+    const pct = parseFloat(form.pourcentage) || 0;
+    setForm({ ...form, statut, pourcentage: statut === "a_faire" ? 0 : statut === "termine" ? 100 : pct >= 100 ? 99 : pct });
+  };
 
   return (
     <>
@@ -262,7 +271,7 @@ export default function TachesPage({ params: paramsPromise }) {
               </select>
             </Champ>
             <Champ label="Statut" htmlFor="t-statut">
-              <select id="t-statut" value={form.statut} onChange={set("statut")} className="select-neu">
+              <select id="t-statut" value={form.statut} onChange={choisirStatut} className="select-neu">
                 {STATUTS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
               </select>
             </Champ>

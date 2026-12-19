@@ -28,7 +28,8 @@ function lignesExistantes(sql, [id, parent]) {
   if (sql.includes('FROM Utilisateur')) return id === 10 && Number(parent) === 1 ? [{ 1: 1 }] : [];
   return [];
 }
-const TACHES = { 40: { id_tache: 40, id_chantier: 5 }, 41: { id_tache: 41, id_chantier: 6 } };
+// Tâche 40 : en cours à 30 % sur le chantier 5
+const TACHES = { 40: { id_tache: 40, id_chantier: 5, statut: 'en_cours', pourcentage: 30 }, 41: { id_tache: 41, id_chantier: 6 } };
 
 beforeEach(() => {
   auth.getServerSession.mockReset();
@@ -94,6 +95,18 @@ describe('POST /api/chantiers/[id]/taches', () => {
     const { statut } = await lire(await creer({ nom: 'Coffrage', date_debut: '2026-11-10', date_fin_prevue: '2026-11-01' }));
     expect(statut).toBe(400);
   });
+
+  it('statut et avancement cohérents : en cours sans avancement refusé (constat 6.1)', async () => {
+    connecte(1);
+    const res = await lire(await creer({ nom: 'Coffrage', statut: 'en_cours', pourcentage: 0 }));
+    expect(res.statut).toBe(400);
+    expect(res.corps.error.message).toBe('Choisissez le pourcentage d’avancement des travaux');
+    expect((await lire(await creer({ nom: 'Coffrage', pourcentage: 20 }))).statut).toBe(400); // à faire par défaut
+    expect((await lire(await creer({ nom: 'Coffrage', statut: 'en_cours', pourcentage: 150 }))).statut).toBe(400);
+    expect(repos.tacheRepo.create).not.toHaveBeenCalled();
+    expect((await lire(await creer({ nom: 'Coffrage', statut: 'en_cours', pourcentage: 25 }))).statut).toBe(201);
+    expect((await lire(await creer({ nom: 'Coffrage', statut: 'termine', pourcentage: 0 }))).statut).toBe(201);
+  });
 });
 
 describe('PUT /api/chantiers/[id]/taches', () => {
@@ -108,6 +121,17 @@ describe('PUT /api/chantiers/[id]/taches', () => {
   it('accepte une tâche du chantier', async () => {
     connecte(1);
     expect((await lire(await modifier({ id_tache: 40, nom: 'Coffrage poteaux' }))).statut).toBe(200);
+  });
+
+  it('avancement contrôlé avec le statut déjà enregistré (tâche en cours à 30 %)', async () => {
+    connecte(1);
+    expect((await lire(await modifier({ id_tache: 40, pourcentage: 0 }))).statut).toBe(400);
+    expect((await lire(await modifier({ id_tache: 40, statut: 'a_faire' }))).statut).toBe(400);
+    expect((await lire(await modifier({ id_tache: 40, pourcentage: 100 }))).statut).toBe(400);
+    expect(repos.tacheRepo.update).not.toHaveBeenCalled();
+    expect((await lire(await modifier({ id_tache: 40, pourcentage: 60 }))).statut).toBe(200);
+    expect((await lire(await modifier({ id_tache: 40, statut: 'a_faire', pourcentage: 0 }))).statut).toBe(200);
+    expect((await lire(await modifier({ id_tache: 40, statut: 'termine' }))).statut).toBe(200);
   });
 
   it('refuse de réaffecter la tâche à un lot d’un autre chantier', async () => {

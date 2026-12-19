@@ -8,6 +8,7 @@ import { valeurEnum } from '../../../../../../lib/enums.js';
 import { DROITS } from '../../../../../../lib/droits.js';
 import { AuthenticationError, AuthorizationError, ValidationError } from '../../../../../../lib/errors/index.js';
 import { resolveLotId } from '../../../../../../lib/import-taches-service.js';
+import { erreurAvancement } from '../../../../../../lib/taches.js';
 
 const apiHandler = (handler) => async (request, context) => {
   try {
@@ -82,6 +83,8 @@ async function handlePOST(request, { params }) {
   }
   valeurEnum('statut_tache', statut, { champ: 'statut' });
   valeurEnum('priorite', priorite);
+  const erreurPct = erreurAvancement(statut || 'a_faire', pourcentage);
+  if (erreurPct) throw new ValidationError(erreurPct);
 
   await verifierLiens(chantierId, entrepriseId, { id_lot, assignee_a });
 
@@ -148,6 +151,14 @@ async function handlePUT(request, { params }) {
 
   if ('statut' in sanitizedData) valeurEnum('statut_tache', sanitizedData.statut, { requis: true, champ: 'statut' });
   if ('priorite' in sanitizedData) valeurEnum('priorite', sanitizedData.priorite, { requis: true });
+  // Statut et avancement contrôlés ensemble, avec la valeur déjà enregistrée pour celui qui n'est pas envoyé
+  if ('statut' in sanitizedData || 'pourcentage' in sanitizedData) {
+    const erreurPct = erreurAvancement(
+      sanitizedData.statut ?? tache.statut,
+      'pourcentage' in sanitizedData ? sanitizedData.pourcentage : tache.pourcentage,
+    );
+    if (erreurPct) throw new ValidationError(erreurPct);
+  }
   await verifierLiens(chantierId, entrepriseId, sanitizedData);
 
   const mergedDebut     = sanitizedData.date_debut     !== undefined ? sanitizedData.date_debut     : tache.date_debut;
