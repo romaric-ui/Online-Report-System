@@ -20,7 +20,7 @@ function enRgb(hex, defaut = [14, 78, 173]) {
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 }
 
-const formatImage = (dataUrl) => (String(dataUrl).startsWith('data:image/png') ? 'PNG' : 'JPEG');
+export const formatImage = (dataUrl) => (String(dataUrl).startsWith('data:image/png') ? 'PNG' : 'JPEG');
 
 const dateFr = (d) => {
   if (!d) return '—';
@@ -37,8 +37,9 @@ function blobEnDataUrl(blob) {
   });
 }
 
-// Image du site (logo de l'entreprise, badge de phase) en data URL avec ses dimensions ; null si absente
-async function chargerImage(adresse, { rogner = false } = {}) {
+// Image du site (logo de l'entreprise, badge de phase) en data URL avec ses dimensions ; null si absente.
+// Partagée avec le PDF du rapport de chantier (rapport-auto).
+export async function chargerImage(adresse, { rogner = false } = {}) {
   if (!adresse) return null;
   try {
     const res = await fetch(adresse);
@@ -114,8 +115,8 @@ function decouper(texte, max = 60) {
  * @param {string} options.etabliLe - date de création ou de dernière modification
  */
 export async function telechargerPdfInspection(r, { branding = {}, validation = null, etabliLe = null } = {}) {
-  const { default: jsPDF } = await import('jspdf');
-  const { default: autoTable } = await import('jspdf-autotable');
+  const { jsPDF } = await import('jspdf');
+  const { autoTable } = await import('jspdf-autotable');
 
   const badge = BADGES[r.phaseBadge] || null;
   const [logo, imageBadge] = await Promise.all([

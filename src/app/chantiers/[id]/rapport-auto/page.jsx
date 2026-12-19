@@ -10,6 +10,7 @@ import StatutBadge from '../../../components/StatutBadge';
 import Modal from '../../../components/Modal';
 import { GRAVITE, TYPE_INCIDENT } from '../../../components/chantier/HseKit';
 import { useChantier } from '../../../components/chantier/ChantierContext';
+import { chargerImage, formatImage } from '../../../components/rapports/pdfInspection';
 import {
   Alerte, Champ, EnTetePage, EtatVide, GrilleKpi, Kpi, Panneau, Pastille, Progression, dateSaisie, useDroits,
 } from '../../../components/app/AppKit';
@@ -61,8 +62,8 @@ function hexToRgb(hex) {
 
 // etat : null pour un aperçu non soumis, sinon le rapport soumis (statut, auteur, décision)
 async function genererPDF(data, branding, etat) {
-  const { default: jsPDF } = await import('jspdf');
-  const { default: autoTable } = await import('jspdf-autotable');
+  const { jsPDF } = await import('jspdf');
+  const { autoTable } = await import('jspdf-autotable');
 
   const couleur = branding.couleur_principale || '#2563eb';
   const rgb = hexToRgb(couleur);
@@ -70,6 +71,9 @@ async function genererPDF(data, branding, etat) {
   const piedPage = branding.pied_page_rapport || `${nomEntreprise} — Rapport de chantier`;
   const { date_debut: dateDebut, date_fin: dateFin } = data.periode;
   const sections = data.sections || [];
+
+  // Logo lu comme image (data URL) : jsPDF ne charge pas une adresse
+  const logo = await chargerImage(branding.logo_url, { rogner: true });
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
@@ -91,8 +95,11 @@ async function genererPDF(data, branding, etat) {
   // PAGE DE GARDE
   doc.setFillColor(...rgb);
   doc.rect(0, 0, W, 55, 'F');
-  if (branding.logo_url) {
-    try { doc.addImage(branding.logo_url, 'PNG', 14, 8, 30, 15); } catch {}
+  if (logo?.dataUrl) {
+    // Dans un cadre de 30 × 15 mm, proportions gardées
+    const ratio = logo.w && logo.h ? logo.w / logo.h : 2;
+    const lw = Math.min(30, 15 * ratio);
+    try { doc.addImage(logo.dataUrl, formatImage(logo.dataUrl), 14, 8, lw, lw / ratio); } catch { /* logo illisible */ }
   }
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(22); doc.setFont('helvetica', 'bold');
@@ -445,6 +452,9 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
   const [enCours, setEnCours]     = useState(false);
   const [inspections, setInspections] = useState([]);
   const [aSupprimer, setASupprimer] = useState(null);
+  // L'administrateur valide son rapport en le soumettant : confirmation avant (un rapport validé ne se supprime plus)
+  const valideDirect = peut('rapportValideASoumission');
+  const [confirmerValidation, setConfirmerValidation] = useState(false);
   // La couleur de l'entreprise ne sert qu'au PDF : l'écran garde les couleurs de l'app
   const [branding, setBranding]   = useState({ couleur_principale: '#2563eb', nom: '', logo_url: '', pied_page_rapport: '' });
 
@@ -453,8 +463,9 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
   const chargerRapports = useCallback(async () => {
     try {
       const res = await fetch(`/api/chantiers/${id}/rapports`);
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Les rapports n’ont pas pu être chargés.');
+      // Réponse illisible (page d'erreur HTML du serveur) : message clair plutôt que « Unexpected token '<' »
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Les rapports n’ont pas pu être chargés. Rechargez la page.');
       setRapports(json.data);
     } catch (err) {
       setError(err.message || 'Erreur inattendue');
@@ -499,8 +510,8 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
     setLoading(true); setError(''); setSucces(''); setAffiche(null);
     try {
       const res  = await fetch(`/api/chantiers/${id}/rapports/apercu?dateDebut=${dateDebut}&dateFin=${dateFin}&sections=${choisies.join(',')}`);
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error?.message || 'Erreur de chargement');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json.success) throw new Error(json.error?.message || 'L’aperçu n’a pas pu être généré. Réessayez.');
       setAffiche({ data: json.data, rapport: null });
     } catch (err) {
       setError(err.message || 'Erreur inattendue');
@@ -526,8 +537,8 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Le rapport n’a pas pu être soumis.');
-      const { valideurs, valideurs_prevenus: prevenus } = json.data;
-      setSucces(valideurs === 0
+      const { valideurs, valideurs_prevenus: prevenus, statut } = json.data;
+      setSucces(statut === 'valide' ? 'Rapport validé.' : valideurs === 0
         ? 'Rapport soumis. Aucun chef affecté ni administrateur ne peut encore le valider.'
         : prevenus === valideurs
           ? `Rapport soumis à validation. ${valideurs > 1 ? `Les ${valideurs} validateurs ont été prévenus` : 'Le validateur a été prévenu'} par email.`
@@ -538,6 +549,7 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
       setError(err.message || 'Erreur inattendue');
     } finally {
       setEnvoi(false);
+      setConfirmerValidation(false);
     }
   };
 
@@ -547,7 +559,7 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
     if (!garderMessages) { setError(''); setSucces(''); }
     try {
       const res = await fetch(`/api/chantiers/${id}/rapports/${rapport.id_rapport_chantier}`);
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) throw new Error(json.error?.message || 'Le rapport n’a pas pu être chargé.');
       setAffiche({ data: json.data.contenu, rapport: json.data });
       if (!garderMessages) document.getElementById('rapport-affiche')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -770,9 +782,9 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
                 {pdfLoading ? 'Génération…' : 'Télécharger le PDF'}
               </button>
               {soumis ? boutonsDecision(soumis) : (
-                <button type="button" onClick={soumettre} disabled={envoi} className="btn btn-primary">
+                <button type="button" onClick={valideDirect ? () => setConfirmerValidation(true) : soumettre} disabled={envoi} className="btn btn-primary">
                   {envoi ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Send className="w-4 h-4" aria-hidden="true" />}
-                  {envoi ? 'Envoi…' : 'Soumettre à validation'}
+                  {envoi ? 'Envoi…' : valideDirect ? 'Valider le rapport' : 'Soumettre à validation'}
                 </button>
               )}
               <button type="button" onClick={() => setAffiche(null)} aria-label="Fermer le rapport"
@@ -792,6 +804,17 @@ export default function RapportsChantierPage({ params: paramsPromise }) {
         onFermer={() => setDecision(null)}
         onConfirmer={decider}
       />
+
+      <Modal isOpen={confirmerValidation} onClose={() => !envoi && setConfirmerValidation(false)} title="Valider le rapport" size="sm">
+        <p className="text-[15px] text-app-text">
+          Le rapport <strong className="font-semibold font-data">{affiche?.data?.periode && `${fmtDate(affiche.data.periode.date_debut)} → ${fmtDate(affiche.data.periode.date_fin)}`}</strong> sera
+          enregistré comme validé. Il ne pourra plus être supprimé : vérifiez l’aperçu avant de valider.
+        </p>
+        <div className="flex justify-end gap-3 mt-6">
+          <button type="button" onClick={() => setConfirmerValidation(false)} disabled={envoi} className="btn btn-soft">Annuler</button>
+          <button type="button" onClick={soumettre} disabled={envoi} className="btn btn-primary">{envoi ? 'Validation…' : 'Valider'}</button>
+        </div>
+      </Modal>
 
       <Modal isOpen={!!aSupprimer} onClose={() => !enCours && setASupprimer(null)} title="Supprimer le rapport" size="sm">
         <p className="text-[15px] text-app-text">

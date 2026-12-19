@@ -16,6 +16,7 @@ const ATTENDU = {
   pointer: [1, 2, 3],
   redigerRapport: [1, 2, 3],
   validerRapport: [1, 2],
+  rapportValideASoumission: [1],
 };
 
 describe('DROITS', () => {

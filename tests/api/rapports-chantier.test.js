@@ -150,8 +150,9 @@ describe('POST /api/chantiers/[id]/rapports (soumission)', () => {
     expect(statut).toBe(201);
     expect(corps.data.id_rapport_chantier).toBe(99);
     const [sql, params] = requetes('INSERT INTO RapportChantier')[0];
-    expect(sql).toContain("'en_attente'");
     expect(params.slice(0, 4)).toEqual([5, 23, DEBUT, FIN]);
+    expect(params.slice(6)).toEqual(['en_attente', null]);
+    expect(sql).toMatch(/NULL\)$/);
     const contenu = JSON.parse(params[5]);
     expect(contenu.faux).toBeUndefined();
     expect(contenu.periode).toEqual({ date_debut: DEBUT, date_fin: FIN });
@@ -165,7 +166,27 @@ describe('POST /api/chantiers/[id]/rapports (soumission)', () => {
     expect(emails.sendRapportAValiderEmail).toHaveBeenCalledWith(expect.objectContaining({
       to: 'chef@exemple.com', chemin: '/chantiers/5/rapport-auto',
     }));
-    expect(corps.data).toMatchObject({ valideurs: 1, valideurs_prevenus: 1 });
+    expect(corps.data).toMatchObject({ valideurs: 1, valideurs_prevenus: 1, statut: 'en_attente' });
+  });
+
+  it('chef de chantier : son rapport attend aussi une validation', async () => {
+    connecte(2, 10);
+    const { statut, corps } = await lire(await soumettre());
+    expect(statut).toBe(201);
+    expect(corps.data.statut).toBe('en_attente');
+    expect(requetes('INSERT INTO RapportChantier')[0][1].slice(6)).toEqual(['en_attente', null]);
+  });
+
+  it('administrateur : son rapport est validé dès la soumission, par lui, sans email', async () => {
+    connecte(1, 30);
+    const { statut, corps } = await lire(await soumettre());
+    expect(statut).toBe(201);
+    expect(corps.data).toMatchObject({ statut: 'valide', valideurs: 0, valideurs_prevenus: 0 });
+    const [sql, params] = requetes('INSERT INTO RapportChantier')[0];
+    expect(params.slice(6)).toEqual(['valide', 30]);
+    expect(sql).toMatch(/NOW\(\)\)$/);
+    expect(requetes('FROM Utilisateur u')).toHaveLength(0);
+    expect(emails.sendRapportAValiderEmail).not.toHaveBeenCalled();
   });
 });
 

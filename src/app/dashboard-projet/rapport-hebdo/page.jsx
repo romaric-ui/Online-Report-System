@@ -27,8 +27,8 @@ function fmtDate(d) {
 // ─── Génération PDF ───────────────────────────────────────────────────────────
 
 async function genererPDFHebdo(data) {
-  const { default: jsPDF } = await import('jspdf');
-  const { default: autoTable } = await import('jspdf-autotable');
+  const { jsPDF } = await import('jspdf');
+  const { autoTable } = await import('jspdf-autotable');
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const W = doc.internal.pageSize.getWidth();
