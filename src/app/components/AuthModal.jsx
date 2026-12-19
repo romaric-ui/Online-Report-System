@@ -5,14 +5,15 @@ import Link from "next/link";
 import { signIn } from "next-auth/react";
 import { X, Building2 } from "lucide-react";
 import GoogleSignInButton from "./GoogleSignInButton";
-import { Alerte, Champ, ChampMotDePasse, Separateur, Logotype, erreurMotDePasse, AIDE_MOT_DE_PASSE } from "./auth/AuthKit";
+import { Alerte, Champ, ChampMotDePasse, Separateur, Logotype, erreurMotDePasse, AIDE_MOT_DE_PASSE, useAttente } from "./auth/AuthKit";
+import { lireErreurConnexion, messageAttente } from "../../../lib/erreur-connexion";
 import { homeUrlFor } from "../../../lib/auth-redirect";
 
 // Messages des erreurs renvoyées par NextAuth (result.error)
 const LOGIN_ERRORS = {
   CredentialsSignin: "Email ou mot de passe incorrect.",
   ACCOUNT_BLOCKED: "Votre compte a été bloqué. Contactez le service client.",
-  RATE_LIMITED: "Trop de tentatives de connexion. Réessayez dans 15 minutes.",
+  RATE_LIMITED: messageAttente(null),
   PASSWORD_CHANGED: "Le mot de passe de ce compte a été modifié : reconnectez-vous.",
 };
 
@@ -26,6 +27,9 @@ export default function AuthModal({ isOpen, onClose, initialError = null, suite 
   const [error, setError] = useState("");
   const [champErreurs, setChampErreurs] = useState({});
   const [emailNotVerified, setEmailNotVerified] = useState(false);
+  // Limite de tentatives atteinte : temps restant affiché en direct
+  const attente = useAttente();
+  const messageErreur = attente.enCours ? messageAttente(attente.restant) : error;
 
   useEffect(() => {
     if (initialError === "EMAIL_NOT_VERIFIED") {
@@ -130,7 +134,13 @@ export default function AuthModal({ isOpen, onClose, initialError = null, suite 
         setError("Votre email n'est pas encore vérifié. Recevez un nouveau code pour l'activer.");
         return;
       }
-      setError(LOGIN_ERRORS[result?.error] || "Une erreur est survenue. Réessayez.");
+      const { code, secondes } = lireErreurConnexion(result?.error);
+      if (code === "RATE_LIMITED" && secondes) {
+        setError("Vous pouvez réessayer.");
+        attente.demarrer(secondes);
+        return;
+      }
+      setError(LOGIN_ERRORS[code] || "Une erreur est survenue. Réessayez.");
       return;
     }
 
@@ -143,6 +153,7 @@ export default function AuthModal({ isOpen, onClose, initialError = null, suite 
     e.preventDefault();
     setLoading(true);
     setError("");
+    attente.arreter();
     setChampErreurs({});
     setEmailNotVerified(false);
     try {
@@ -202,17 +213,17 @@ export default function AuthModal({ isOpen, onClose, initialError = null, suite 
             ))}
           </div>
 
-          {error && (
+          {messageErreur && (
             <div className="mb-5">
               <Alerte
-                ton={emailNotVerified ? "info" : "erreur"}
+                ton={emailNotVerified || (error === "Vous pouvez réessayer." && !attente.enCours) ? "info" : "erreur"}
                 action={emailNotVerified && (
                   <button type="button" onClick={handleResendOtp} disabled={loading} className="btn btn-primary w-full">
                     {loading ? "Envoi du code…" : "Recevoir un nouveau code"}
                   </button>
                 )}
               >
-                {error}
+                {messageErreur}
               </Alerte>
             </div>
           )}

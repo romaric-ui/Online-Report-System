@@ -3,12 +3,13 @@
 import { useState, useEffect } from 'react';
 import { signIn, signOut, useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
-import { AuthShell, Alerte, Champ, ChampMotDePasse } from '../components/auth/AuthKit';
+import { AuthShell, Alerte, Champ, ChampMotDePasse, useAttente } from '../components/auth/AuthKit';
+import { lireErreurConnexion, messageAttente } from '../../../lib/erreur-connexion';
 
 const ERREURS = {
   CredentialsSignin: 'Email ou mot de passe incorrect.',
   ACCOUNT_BLOCKED: 'Ce compte est bloqué.',
-  RATE_LIMITED: 'Trop de tentatives de connexion. Réessayez dans 15 minutes.',
+  RATE_LIMITED: messageAttente(null),
 };
 
 export default function AdminLoginPage() {
@@ -18,6 +19,8 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError]       = useState('');
   const [loading, setLoading]   = useState(false);
+  // Limite de tentatives atteinte : temps restant affiché en direct
+  const attente = useAttente();
 
   // Déjà connecté en admin → rediriger directement
   useEffect(() => {
@@ -29,12 +32,19 @@ export default function AdminLoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    attente.arreter();
     setLoading(true);
 
     try {
       const result = await signIn('credentials', { redirect: false, email, password });
       if (!result?.ok) {
-        setError(ERREURS[result?.error] || 'Une erreur est survenue. Réessayez.');
+        const { code, secondes } = lireErreurConnexion(result?.error);
+        if (code === 'RATE_LIMITED' && secondes) {
+          setError('Vous pouvez réessayer.');
+          attente.demarrer(secondes);
+          return;
+        }
+        setError(ERREURS[code] || 'Une erreur est survenue. Réessayez.');
         return;
       }
 
@@ -59,7 +69,9 @@ export default function AdminLoginPage() {
       intro="Accès réservé aux administrateurs de la plateforme."
     >
       <form onSubmit={handleSubmit} className="space-y-5">
-        <Alerte>{error}</Alerte>
+        <Alerte ton={error === 'Vous pouvez réessayer.' && !attente.enCours ? 'info' : 'erreur'}>
+          {attente.enCours ? messageAttente(attente.restant) : error}
+        </Alerte>
         <Champ id="adm-email" label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
           required autoFocus autoComplete="email" />
         <ChampMotDePasse id="adm-mdp" label="Mot de passe" value={password} onChange={(e) => setPassword(e.target.value)}

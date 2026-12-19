@@ -76,6 +76,24 @@ describe('Connexion par identifiants', () => {
     await expect(authorize('Bon!2026mdp')).rejects.toThrow('RATE_LIMITED');
     expect(repos.userRepo.findByEmail).not.toHaveBeenCalled();
   });
+
+  it('limite atteinte : le temps restant part avec le refus (constat 3.4), la plus longue des limites atteintes', async () => {
+    const maintenant = Date.now();
+    limite.rateLimitCheck
+      .mockResolvedValueOnce({ allowed: false, resetTime: maintenant + 12 * 60 * 1000 }) // par email
+      .mockResolvedValueOnce({ allowed: true, resetTime: maintenant + 14 * 60 * 1000 }); // par IP, non atteinte
+    const erreur = await authorize('Bon!2026mdp').catch((e) => e);
+    const [code, secondes] = erreur.message.split(':');
+    expect(code).toBe('RATE_LIMITED');
+    expect(Number(secondes)).toBeGreaterThan(11 * 60);
+    expect(Number(secondes)).toBeLessThanOrEqual(12 * 60);
+  });
+
+  it('limite atteinte : attente jamais annoncée au-delà de 15 minutes', async () => {
+    limite.rateLimitCheck.mockResolvedValue({ allowed: false, resetTime: Date.now() + 2 * 60 * 60 * 1000 });
+    const erreur = await authorize('Bon!2026mdp').catch((e) => e);
+    expect(erreur.message).toBe('RATE_LIMITED:900');
+  });
 });
 
 describe('Connexion Google', () => {

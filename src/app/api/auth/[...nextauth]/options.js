@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { userRepo } from '../../../../../lib/repositories/user.repository.js';
 import { rateLimitCheck, rateLimitReset, getClientIp } from '../../../../../lib/security.js';
+import { codeLimiteAtteinte } from '../../../../../lib/erreur-connexion.js';
 import { SECURITY_CONFIG } from '../../../../../lib/security-config.js';
 import { consommerJetonConnexion } from '../../../../../lib/jeton-connexion.js';
 import { journaliser } from '../../../../../lib/journal-securite.js';
@@ -61,7 +62,10 @@ export const authOptions = {
           const byIp = await rateLimitCheck(`login-ip:${ip}`, login.maxAttemptsPerIp, login.windowMs);
           if (!byEmail.allowed || !byIp.allowed) {
             await echec('limite');
-            throw new Error('RATE_LIMITED');
+            // Temps restant jusqu'à la fin de la plus longue des limites atteintes, affiché par la page ;
+            // jamais plus que la fenêtre (15 minutes), même si l'horloge de la base avance sur celle du serveur
+            const fin = Math.max(...[byEmail, byIp].filter((l) => !l.allowed).map((l) => Number(l.resetTime) || 0));
+            throw new Error(codeLimiteAtteinte(Math.min((fin - Date.now()) / 1000, login.windowMs / 1000)));
           }
 
           const user = await userRepo.findByEmail(email);
@@ -102,8 +106,9 @@ export const authOptions = {
             role: normalizedRole
           };
         } catch (error) {
-          // Erreurs metier remontees telles quelles vers NextAuth
-          if (['ACCOUNT_BLOCKED', 'EMAIL_NOT_VERIFIED', 'RATE_LIMITED'].includes(error.message)) throw error;
+          // Erreurs metier remontees telles quelles vers NextAuth (« RATE_LIMITED:<secondes> » compris)
+          const code = String(error.message).split(':')[0];
+          if (['ACCOUNT_BLOCKED', 'EMAIL_NOT_VERIFIED', 'RATE_LIMITED'].includes(code)) throw error;
           return null;
         }
       }

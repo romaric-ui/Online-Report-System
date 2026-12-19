@@ -1,6 +1,6 @@
 'use client';
 // Briques communes des pages de connexion, d'inscription et de vérification.
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Eye, EyeOff, AlertCircle, CheckCircle2, Info } from 'lucide-react';
 import ThemeToggle from '../ThemeToggle';
@@ -73,6 +73,23 @@ const TONS = {
   succes: { Icone: CheckCircle2, cls: 'bg-app-success-soft text-app-success', role: 'status' },
   info:   { Icone: Info, cls: 'bg-app-accent-soft text-app-accent-text', role: 'status' },
 };
+
+/**
+ * Compte à rebours d'une connexion bloquée (limite de tentatives) : `demarrer(secondes)`, puis `restant`
+ * (secondes, 0 une fois écoulé) recalculé chaque seconde.
+ */
+export function useAttente() {
+  const [fin, setFin] = useState(null);
+  const [maintenant, setMaintenant] = useState(() => Date.now());
+  useEffect(() => {
+    if (!fin) return undefined;
+    const minuterie = setInterval(() => setMaintenant(Date.now()), 1000);
+    return () => clearInterval(minuterie);
+  }, [fin]);
+  const restant = fin ? Math.max(0, Math.ceil((fin - maintenant) / 1000)) : 0;
+  const demarrer = (secondes) => { setMaintenant(Date.now()); setFin(Date.now() + secondes * 1000); };
+  return { restant, enCours: Boolean(fin) && restant > 0, demarrer, arreter: () => setFin(null) };
+}
 
 export function Alerte({ ton = 'erreur', children, action }) {
   if (!children) return null;
